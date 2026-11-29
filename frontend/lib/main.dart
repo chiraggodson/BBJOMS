@@ -5,12 +5,15 @@ import 'dashboard_screen.dart';
 import 'parties_screen.dart';
 import 'yarn_screen.dart';
 import 'job_orders_screen.dart';
+import 'sampling_screen.dart';
 import 'production_screen.dart';
 import 'machines_screen.dart';
+import 'designs_screen.dart';
 import 'fabric_screen.dart';
 import 'inventory_screen.dart';
 import 'reports_screen.dart';
 import 'dispatch_screen.dart';
+import 'fabric_sales_screen.dart';
 
 void main() {
   runApp(const BBJOMSApp());
@@ -41,16 +44,71 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
   int _selectedIndex = 0;
 
   final List<_NavigationItem> _navigationItems = const [
-    _NavigationItem(icon: Icons.dashboard_outlined, selectedIcon: Icons.dashboard, label: 'Dashboard'),
-    _NavigationItem(icon: Icons.people_outline, selectedIcon: Icons.people, label: 'Parties'),
-    _NavigationItem(icon: Icons.inventory_2_outlined, selectedIcon: Icons.inventory_2, label: 'Yarn'),
-    _NavigationItem(icon: Icons.assignment_outlined, selectedIcon: Icons.assignment, label: 'Job Orders'),
-    _NavigationItem(icon: Icons.precision_manufacturing_outlined, selectedIcon: Icons.precision_manufacturing, label: 'Production'),
-    _NavigationItem(icon: Icons.settings_outlined, selectedIcon: Icons.settings, label: 'Machines'),
-    _NavigationItem(icon: Icons.layers_outlined, selectedIcon: Icons.layers, label: 'Fabric'),
-    _NavigationItem(icon: Icons.warehouse_outlined, selectedIcon: Icons.warehouse, label: 'Inventory'),
-    _NavigationItem(icon: Icons.local_shipping_outlined, selectedIcon: Icons.local_shipping, label: 'Dispatch'),
-    _NavigationItem(icon: Icons.bar_chart_outlined, selectedIcon: Icons.bar_chart, label: 'Reports'),
+    _NavigationItem(
+      icon: Icons.dashboard_outlined,
+      selectedIcon: Icons.dashboard,
+      label: 'Dashboard',
+    ),
+    _NavigationItem(
+      icon: Icons.people_outline,
+      selectedIcon: Icons.people,
+      label: 'Parties',
+    ),
+    _NavigationItem(
+      icon: Icons.inventory_2_outlined,
+      selectedIcon: Icons.inventory_2,
+      label: 'Yarn',
+    ),
+    _NavigationItem(
+      icon: Icons.assignment_outlined,
+      selectedIcon: Icons.assignment,
+      label: 'Job Orders',
+    ),
+    _NavigationItem(
+      icon: Icons.science_outlined,
+      selectedIcon: Icons.science,
+      label: 'Sampling',
+    ),
+    _NavigationItem(
+      icon: Icons.precision_manufacturing_outlined,
+      selectedIcon: Icons.precision_manufacturing,
+      label: 'Production',
+    ),
+    _NavigationItem(
+      icon: Icons.settings_outlined,
+      selectedIcon: Icons.settings,
+      label: 'Machines',
+    ),
+    _NavigationItem(
+      icon: Icons.texture_outlined,
+      selectedIcon: Icons.texture,
+      label: 'Designs',
+    ),
+    _NavigationItem(
+      icon: Icons.layers_outlined,
+      selectedIcon: Icons.layers,
+      label: 'Fabric',
+    ),
+    _NavigationItem(
+      icon: Icons.warehouse_outlined,
+      selectedIcon: Icons.warehouse,
+      label: 'Inventory',
+    ),
+    _NavigationItem(
+      icon: Icons.local_shipping_outlined,
+      selectedIcon: Icons.local_shipping,
+      label: 'Dispatch',
+    ),
+    _NavigationItem(
+      icon: Icons.shopping_bag_outlined,
+      selectedIcon: Icons.shopping_bag,
+      label: 'Fabric Sales',
+    ),
+    _NavigationItem(
+      icon: Icons.bar_chart_outlined,
+      selectedIcon: Icons.bar_chart,
+      label: 'Reports',
+    ),
   ];
 
   @override
@@ -180,7 +238,9 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
                             duration: const Duration(milliseconds: 150),
                             height: 54,
                             decoration: BoxDecoration(
-                              color: selected ? BBTheme.red : Colors.transparent,
+                              color: selected
+                                  ? BBTheme.red
+                                  : Colors.transparent,
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: compact
@@ -197,7 +257,9 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Icon(
-                                        selected ? item.selectedIcon : item.icon,
+                                        selected
+                                            ? item.selectedIcon
+                                            : item.icon,
                                         size: 21,
                                         color: selected
                                             ? Colors.white
@@ -440,8 +502,9 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
                       item.label,
                       style: TextStyle(
                         color: selected ? Colors.white : Colors.white70,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w400,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w400,
                       ),
                     ),
                     selected: selected,
@@ -536,16 +599,22 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
       case 3:
         return const JobOrdersPage();
       case 4:
-        return const ProductionPage();
+        return const SamplingPage();
       case 5:
-        return const MachinesPage();
+        return const ProductionPage();
       case 6:
-        return const FabricPage();
+        return const MachinesPage();
       case 7:
-        return const InventoryPage();
+        return const DesignsPage();
       case 8:
-        return const DispatchPage();
+        return const FabricPage();
       case 9:
+        return const InventoryPage();
+      case 10:
+        return const DispatchPage();
+      case 11:
+        return const FabricSalesPage();
+      case 12:
         return const ReportsPage();
       default:
         return const DashboardPage();
@@ -578,9 +647,7 @@ class _SidebarItem extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             height: 50,
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 0 : 12,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 12),
             decoration: BoxDecoration(
               color: selected ? BBTheme.red : Colors.transparent,
               borderRadius: BorderRadius.circular(6),

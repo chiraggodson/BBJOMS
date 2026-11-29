@@ -28,6 +28,17 @@ String _canonicalMachineStatus(String status) {
   return _machineStatuses.contains(normalized) ? normalized : 'IDLE';
 }
 
+bool _isSinkerType(String type) =>
+    type == 'SINKER' || type == 'SINKER_JACQ';
+
+String _machineTypeLabel(String type) => switch (type) {
+      'INTERLOCK' => 'Interlock',
+      'SINKER' => 'Sinker',
+      'INTERLOCK_JACQ' => 'Interlock Jacq.',
+      'SINKER_JACQ' => 'Sinker Jacq.',
+      _ => 'Unclassified',
+    };
+
 String _machineStatusLabel(String status) => switch (status) {
       'IDLE' => 'Idle',
       'RUNNING' => 'Running',
@@ -302,6 +313,12 @@ class _MachinesPageState extends State<MachinesPage> {
 
     return _machines.where((machine) {
       return machine.machineNo.toLowerCase().contains(query) ||
+          machine.machineName.toLowerCase().contains(query) ||
+          machine.machineType.toLowerCase().contains(query) ||
+          machine.designNo.toLowerCase().contains(query) ||
+          machine.currentProductions.any((production) =>
+              production.jobNo.toLowerCase().contains(query) ||
+              production.fabricName.toLowerCase().contains(query)) ||
           machine.status.toLowerCase().contains(query) ||
           machine.rpm.toString().contains(query) ||
           machine.counter.toString().contains(query) ||
@@ -498,7 +515,7 @@ class _MachinesPageState extends State<MachinesPage> {
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     hintText:
-                        'Search machine, status, RPM or roll size...',
+                        'Search machine name/number, type, job, status or RPM...',
                     prefixIcon: const Icon(
                       Icons.search,
                       size: 20,
@@ -571,6 +588,24 @@ class _MachineRegister extends StatelessWidget {
     required this.onOpen,
   });
 
+  String _value(double? value) => value == null ? '—' : _formatNumber(value);
+
+  Widget _currentProduction(Machine machine, {bool compact = false}) {
+    if (machine.currentProductions.isEmpty) {
+      return const Text('No active job', style: TextStyle(color: _muted, fontSize: 11));
+    }
+    final current = machine.currentProductions.first;
+    final more = machine.currentProductions.length > 1
+        ? ' +${machine.currentProductions.length - 1} more'
+        : '';
+    return Text(
+      '${current.jobNo} • ${current.fabricName.isEmpty ? current.partyName : current.fabricName}$more',
+      maxLines: compact ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -578,60 +613,45 @@ class _MachineRegister extends StatelessWidget {
         if (constraints.maxWidth < 760) {
           return Column(
             children: machines.map((machine) {
+              final current = machine.currentProductions.isEmpty
+                  ? null
+                  : machine.currentProductions.first;
               return InkWell(
                 onTap: () => onOpen(machine),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 14,
-                  ),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
                   decoration: const BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: Color(0xFF1D2933),
-                      ),
-                    ),
+                    border: Border(bottom: BorderSide(color: Color(0xFF1D2933))),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const CircleAvatar(
-                        radius: 17,
-                        backgroundColor: Color(0xFF153A38),
-                        child: Icon(
-                          Icons.precision_manufacturing_outlined,
-                          color: _accent,
-                          size: 17,
+                      Row(children: [
+                        Expanded(child: Text('${machine.machineNo}  ${machine.machineName}'.trim(),
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+                        _Status(machine.status),
+                        const Icon(Icons.chevron_right, color: _muted),
+                      ]),
+                      const SizedBox(height: 6),
+                      Text('${_machineTypeLabel(machine.machineType)} • ${_isSinkerType(machine.machineType) ? 'Cylinder ${_value(machine.cylinder)}' : 'Gauge ${_value(machine.gauge)} • Dial ${_value(machine.dial)} • Cylinder ${_value(machine.cylinder)}'}',
+                          style: const TextStyle(color: _muted, fontSize: 11)),
+                      if (machine.machineType.endsWith('_JACQ')) ...[
+                        const SizedBox(height: 4),
+                        Text('Design: ${machine.designNo.isEmpty ? 'Not assigned' : machine.designNo}',
+                            style: TextStyle(color: machine.designNo.isEmpty ? Colors.orangeAccent : _muted, fontSize: 11)),
+                      ],
+                      const SizedBox(height: 4),
+                      Text('IR ${machine.irCount} • SFT ${machine.sftCount} • MER ${machine.merCount} • Adjustments ${machine.adjustmentCount}',
+                          style: const TextStyle(color: _muted, fontSize: 11)),
+                      const SizedBox(height: 6),
+                      _currentProduction(machine, compact: true),
+                      if (current != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text('Dia ${_value(current.diameter)} • GSM ${_value(current.gsm)} • SL ${_value(current.stitchLength)}',
+                              style: const TextStyle(color: _muted, fontSize: 11)),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              machine.machineNo,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${_formatNumber(machine.rpm)} RPM • '
-                              '${_formatNumber(machine.kgPerHour)} kg/hr',
-                              style: const TextStyle(
-                                color: _muted,
-                                fontSize: 10,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      _Status(machine.status),
-                      const Icon(
-                        Icons.chevron_right,
-                        color: _muted,
-                      ),
                     ],
                   ),
                 ),
@@ -640,145 +660,70 @@ class _MachineRegister extends StatelessWidget {
           );
         }
 
-        return Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 11,
-              ),
-              decoration: BoxDecoration(
-                color: _panel2,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      'Machine',
-                      style: _Header.style,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      'Status',
-                      style: _Header.style,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      'RPM',
-                      style: _Header.style,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      'Kg / Hour',
-                      style: _Header.style,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      '24h Est.',
-                      style: _Header.style,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      'Roll Size',
-                      style: _Header.style,
-                    ),
-                  ),
-                  const SizedBox(width: 40),
+        const header = TextStyle(color: _muted, fontSize: 11, fontWeight: FontWeight.w700);
+        Widget cell(String value, {double width = 86, bool strong = false}) => SizedBox(
+          width: width,
+          child: Text(value, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, fontWeight: strong ? FontWeight.w700 : FontWeight.w400)),
+        );
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            headingRowColor: WidgetStatePropertyAll(_panel2),
+            headingRowHeight: 44,
+            dataRowMinHeight: 52,
+            dataRowMaxHeight: 68,
+            horizontalMargin: 12,
+            columnSpacing: 14,
+            columns: const [
+              DataColumn(label: SizedBox(width: 75, child: Text('Machine No.', style: header))),
+              DataColumn(label: SizedBox(width: 150, child: Text('Machine Name', style: header))),
+              DataColumn(label: SizedBox(width: 88, child: Text('Type', style: header))),
+              DataColumn(label: SizedBox(width: 60, child: Text('Gauge', style: header))),
+              DataColumn(label: SizedBox(width: 60, child: Text('Dial', style: header))),
+              DataColumn(label: SizedBox(width: 72, child: Text('Cylinder', style: header))),
+              DataColumn(label: SizedBox(width: 42, child: Text('IRs', style: header))),
+              DataColumn(label: SizedBox(width: 42, child: Text('SFTs', style: header))),
+              DataColumn(label: SizedBox(width: 48, child: Text('MERs', style: header))),
+              DataColumn(label: SizedBox(width: 76, child: Text('Adjustments', style: header))),
+              DataColumn(label: SizedBox(width: 220, child: Text('Current Production', style: header))),
+              DataColumn(label: SizedBox(width: 54, child: Text('Dia', style: header))),
+              DataColumn(label: SizedBox(width: 54, child: Text('GSM', style: header))),
+              DataColumn(label: SizedBox(width: 54, child: Text('SL', style: header))),
+              DataColumn(label: SizedBox(width: 78, child: Text('Status', style: header))),
+              DataColumn(label: SizedBox(width: 54, child: Text('RPM', style: header))),
+              DataColumn(label: SizedBox(width: 76, child: Text('Kg / Hour', style: header))),
+              DataColumn(label: SizedBox(width: 76, child: Text('24h Est.', style: header))),
+              DataColumn(label: SizedBox(width: 72, child: Text('Roll Size', style: header))),
+            ],
+            rows: machines.map((machine) {
+              final current = machine.currentProductions.isEmpty ? null : machine.currentProductions.first;
+              return DataRow(
+                onSelectChanged: (_) => onOpen(machine),
+                cells: [
+                  DataCell(cell(machine.machineNo, strong: true)),
+                  DataCell(cell(machine.machineName.isEmpty ? '—' : machine.machineName, width: 150)),
+                  DataCell(cell(_machineTypeLabel(machine.machineType), width: 100)),
+                  DataCell(cell(_isSinkerType(machine.machineType) ? '—' : _value(machine.gauge), width: 60)),
+                  DataCell(cell(_isSinkerType(machine.machineType) ? '—' : _value(machine.dial), width: 60)),
+                  DataCell(cell(_value(machine.cylinder), width: 72)),
+                  DataCell(cell('${machine.irCount}', width: 42)),
+                  DataCell(cell('${machine.sftCount}', width: 42)),
+                  DataCell(cell('${machine.merCount}', width: 48)),
+                  DataCell(cell('${machine.adjustmentCount}', width: 76)),
+                  DataCell(SizedBox(width: 220, child: _currentProduction(machine))),
+                  DataCell(cell(_value(current?.diameter), width: 54)),
+                  DataCell(cell(_value(current?.gsm), width: 54)),
+                  DataCell(cell(_value(current?.stitchLength), width: 54)),
+                  DataCell(SizedBox(width: 78, child: _Status(machine.status))),
+                  DataCell(cell(_formatNumber(machine.rpm), width: 54)),
+                  DataCell(cell('${_formatNumber(machine.kgPerHour)} kg', width: 76)),
+                  DataCell(cell('${_formatNumber(machine.kg24h)} kg', width: 76)),
+                  DataCell(cell('${_formatNumber(machine.rollSize)} kg', width: 72)),
                 ],
-              ),
-            ),
-            ...machines.map(
-              (machine) => InkWell(
-                onTap: () => onOpen(machine),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 14,
-                  ),
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: Color(0xFF1D2933),
-                      ),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          machine.machineNo,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: _Status(machine.status),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          _formatNumber(machine.rpm),
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          '${_formatNumber(machine.kgPerHour)} kg',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          '${_formatNumber(machine.kg24h)} kg',
-                          style: const TextStyle(
-                            color: _muted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          '${_formatNumber(machine.rollSize)} kg',
-                          style: const TextStyle(
-                            color: _muted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => onOpen(machine),
-                        tooltip: 'Open machine',
-                        icon: const Icon(
-                          Icons.chevron_right,
-                          color: _muted,
-                          size: 20,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+              );
+            }).toList(),
+          ),
         );
       },
     );
@@ -873,10 +818,17 @@ IconButton(
                       'Machine ID',
                       machine.id.toString(),
                     ),
-                    _Detail(
-                      'Machine No.',
-                      machine.machineNo,
-                    ),
+                    _Detail('Machine No.', machine.machineNo),
+                    _Detail('Machine Name', machine.machineName.isEmpty ? '—' : machine.machineName),
+                    _Detail('Machine Type', _machineTypeLabel(machine.machineType)),
+                    if (machine.machineType.endsWith('_JACQ')) _Detail('Assigned Design', machine.designNo.isEmpty ? 'No design assigned' : machine.designNo),
+                    if (!_isSinkerType(machine.machineType)) _Detail('Gauge', machine.gauge == null ? '—' : _formatNumber(machine.gauge!)),
+                    if (!_isSinkerType(machine.machineType)) _Detail('Dial', machine.dial == null ? '—' : _formatNumber(machine.dial!)),
+                    _Detail('Cylinder', machine.cylinder == null ? '—' : _formatNumber(machine.cylinder!)),
+                    _Detail('IRs / SFTs / MERs', '${machine.irCount} / ${machine.sftCount} / ${machine.merCount}'),
+                    _Detail('Adjustments', machine.adjustmentCount.toString()),
+                    for (final production in machine.currentProductions)
+                      _Detail('Current Production · ${production.jobNo}', '${production.fabricName} • Dia ${production.diameter ?? '—'} • GSM ${production.gsm ?? '—'} • SL ${production.stitchLength ?? '—'}'),
                     _Detail(
                       'Status',
                       machine.status.isEmpty

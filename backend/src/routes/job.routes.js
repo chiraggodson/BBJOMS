@@ -20,7 +20,8 @@ async function getJobById(client, id) {
       j.id, j.job_no, j.job_date, j.party_id,
       COALESCE(p.name,'') AS party_name,
       j.fabric_id, COALESCE(f.name,'') AS fabric_name,
-      j.design_no, j.gsm AS job_gsm, j.order_quantity_kg,
+      j.design_no, j.gsm AS job_gsm, j.diameter AS job_diameter,
+      j.stitch_length AS job_stitch_length, j.order_quantity_kg,
       j.status, j.notes, j.created_at, j.updated_at,
       COALESCE(prod.produced_quantity,0) AS produced_quantity,
       GREATEST(j.order_quantity_kg-COALESCE(prod.produced_quantity,0),0) AS remaining_quantity,
@@ -121,6 +122,8 @@ async function getJobById(client, id) {
     partyId: j.party_id ? String(j.party_id) : null, partyName:j.party_name,
     fabricId:j.fabric_id ? String(j.fabric_id) : null, fabricName:j.fabric_name,
     designNo:j.design_no || '', gsm: j.job_gsm == null ? 0 : Number(j.job_gsm),
+    diameter:j.job_diameter == null ? null : Number(j.job_diameter),
+    stitchLength:j.job_stitch_length == null ? null : Number(j.job_stitch_length),
     orderQuantity:Number(j.order_quantity_kg || 0), producedQuantity:Number(j.produced_quantity || 0),
     remainingQuantity:Number(j.remaining_quantity || 0), status:j.status, notes:j.notes || '',
     machineIds, machineNumbers: machineNumbers.join(', '), machines: machineNumbers,
@@ -147,7 +150,7 @@ router.get('/', async (req,res)=>{
     const result=await pool.query(`
       SELECT
         j.id,j.job_no,j.job_date,j.party_id,COALESCE(p.name,'') party_name,
-        j.fabric_id,COALESCE(f.name,'') fabric_name,j.gsm,j.order_quantity_kg,j.status,j.design_no,
+        j.fabric_id,COALESCE(f.name,'') fabric_name,j.gsm,j.diameter,j.stitch_length,j.order_quantity_kg,j.status,j.design_no,
         COALESCE(prod.produced_quantity,0) produced_quantity,
         GREATEST(j.order_quantity_kg-COALESCE(prod.produced_quantity,0),0) remaining_quantity,
         COALESCE((
@@ -178,6 +181,7 @@ router.get('/', async (req,res)=>{
     `,values);
     res.json({success:true,jobs:result.rows.map(j=>({...j,id:String(j.id),partyId:j.party_id?String(j.party_id):null,
       fabricId:j.fabric_id?String(j.fabric_id):null,gsm:j.gsm==null?0:Number(j.gsm),
+      diameter:j.diameter==null?null:Number(j.diameter),stitchLength:j.stitch_length==null?null:Number(j.stitch_length),
       orderQuantity:Number(j.order_quantity_kg||0),producedQuantity:Number(j.produced_quantity||0),
       remainingQuantity:Number(j.remaining_quantity||0),machineIds:(j.machine_ids||[]).map(String),
       machineNumbers:(j.machine_numbers||[]).map(String).join(', ')}))});
@@ -226,7 +230,12 @@ router.post('/',async(req,res)=>{
   const partyId=uuid(b.party_id??b.partyId), fabricId=uuid(b.fabric_id??b.fabricId);
   const qty=toNumber(b.order_quantity??b.orderQuantity);
   const gsm=toNumber(b.gsm);
+  const diameterValue=b.diameter??b.dia;
+  const stitchValue=b.stitch_length??b.stitchLength??b.sl;
+  const diameter=diameterValue==null||diameterValue===''?null:Number(diameterValue);
+  const stitchLength=stitchValue==null||stitchValue===''?null:Number(stitchValue);
   if(!partyId||!fabricId||qty<=0||gsm<=0)return res.status(400).json({success:false,error:'Party, fabric, GSM and order quantity are required'});
+  if((diameter!==null&&(!Number.isFinite(diameter)||diameter<=0))||(stitchLength!==null&&(!Number.isFinite(stitchLength)||stitchLength<=0)))return res.status(400).json({success:false,error:'Dia and stitch length must be positive numbers when entered.'});
   const machines=Array.isArray(b.machines??b.machine_ids??b.machineIds)?(b.machines??b.machine_ids??b.machineIds):[];
   const yarns=b.yarns===undefined?[]:b.yarns;
   const yarnError=validateYarnMix(yarns);
@@ -244,9 +253,9 @@ router.post('/',async(req,res)=>{
     const number=await client.query(`SELECT COALESCE(MAX(CAST(NULLIF(SUBSTRING(job_no FROM '^BBJO-([0-9]+)$'),'') AS INTEGER)),0)+1 next_no FROM jobwork.job_orders WHERE company_id=$1`,[COMPANY_ID]);
     const jobNo=`BBJO-${String(Number(number.rows[0].next_no)).padStart(5,'0')}`;
     const inserted=await client.query(`
-      INSERT INTO jobwork.job_orders(company_id,financial_year_id,job_no,job_date,party_id,fabric_id,design_no,gsm,order_quantity_kg,status,notes)
-      VALUES($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5,$6,$7,$8,$9,$10,$11) RETURNING id
-    `,[COMPANY_ID,fy.rows[0].id,jobNo,b.job_date??b.jobDate??null,partyId,fabricId,cleanString(b.design_no??b.designNo)||null,gsm,qty,cleanString(b.status).toUpperCase()||'OPEN',cleanString(b.notes)||null]);
+      INSERT INTO jobwork.job_orders(company_id,financial_year_id,job_no,job_date,party_id,fabric_id,design_no,gsm,diameter,stitch_length,order_quantity_kg,status,notes)
+      VALUES($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id
+    `,[COMPANY_ID,fy.rows[0].id,jobNo,b.job_date??b.jobDate??null,partyId,fabricId,cleanString(b.design_no??b.designNo)||null,gsm,diameter,stitchLength,qty,cleanString(b.status).toUpperCase()||'OPEN',cleanString(b.notes)||null]);
     const jobId=inserted.rows[0].id;
     for(const m of machines){
       const mid=typeof m==='object'?(m.machine_id??m.id):m;
@@ -319,13 +328,19 @@ router.put('/:id',async(req,res)=>{
       }
     }
 
+    const diameterValue=b.diameter??b.dia;
+    const stitchValue=b.stitch_length??b.stitchLength??b.sl;
+    const diameter=diameterValue==null||diameterValue===''?null:Number(diameterValue);
+    const stitchLength=stitchValue==null||stitchValue===''?null:Number(stitchValue);
+    if((diameter!==null&&(!Number.isFinite(diameter)||diameter<=0))||(stitchLength!==null&&(!Number.isFinite(stitchLength)||stitchLength<=0)))throw new Error('Dia and stitch length must be positive numbers when entered.');
     await client.query(`
       UPDATE jobwork.job_orders SET job_date=COALESCE($1::date,job_date),party_id=COALESCE($2,party_id),
       fabric_id=COALESCE($3,fabric_id),design_no=COALESCE(NULLIF($4,''),design_no),
-      gsm=COALESCE($5,gsm),order_quantity_kg=COALESCE($6,order_quantity_kg),status=COALESCE(NULLIF($7,''),status),
-      notes=COALESCE(NULLIF($8,''),notes),updated_at=NOW() WHERE id=$9 AND company_id=$10
+      gsm=COALESCE($5,gsm),diameter=COALESCE($6,diameter),stitch_length=COALESCE($7,stitch_length),
+      order_quantity_kg=COALESCE($8,order_quantity_kg),status=COALESCE(NULLIF($9,''),status),
+      notes=COALESCE(NULLIF($10,''),notes),updated_at=NOW() WHERE id=$11 AND company_id=$12
     `,[b.job_date??b.jobDate??null,b.party_id??b.partyId??null,b.fabric_id??b.fabricId??null,
-      cleanString(b.design_no??b.designNo),toNumber(b.gsm)||null,toNumber(b.order_quantity??b.orderQuantity)||null,
+      cleanString(b.design_no??b.designNo),toNumber(b.gsm)||null,diameter,stitchLength,toNumber(b.order_quantity??b.orderQuantity)||null,
       cleanString(b.status).toUpperCase(),cleanString(b.notes),id,COMPANY_ID]);
     if(b.machines!==undefined||b.machine_ids!==undefined||b.machineIds!==undefined){
       const list=b.machines??b.machine_ids??b.machineIds??[];

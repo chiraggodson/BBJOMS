@@ -25,6 +25,7 @@ frontend/macos/Flutter/ephemeral/
 backend/node_modules/
 backend/.npm/
 backend/logs/
+backend/storage/designs/
 backend/*.log
 
 # Environment / secrets

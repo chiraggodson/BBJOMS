@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 import '../app_config.dart';
 
@@ -306,6 +307,98 @@ class ApiService {
           ),
         )
         .toList();
+  }
+
+  Future<List<DesignKnitCategory>> getDesignKnitCategories({required String machineType}) async {
+    final uri = Uri.parse('$baseUrl/designs/categories').replace(
+      queryParameters: {'machine_type': machineType},
+    );
+    final response = await ApiHttp.get(uri);
+    final data = _decodeMap(response.body);
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw ApiException(data['error']?.toString() ?? 'Failed to load knit types', response.statusCode);
+    }
+    return (data['categories'] as List<dynamic>? ?? const [])
+        .map((item) => DesignKnitCategory.fromJson(Map<String, dynamic>.from(item as Map)))
+        .toList();
+  }
+
+  Future<DesignKnitCategory> createDesignKnitCategory({required String machineType, required String name}) async {
+    final response = await ApiHttp.post(
+      Uri.parse('$baseUrl/designs/categories'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'machine_type': machineType, 'name': name}),
+    );
+    final data = _decodeMap(response.body);
+    if (response.statusCode != 201 || data['success'] != true) {
+      throw ApiException(data['error']?.toString() ?? 'Failed to create knit type', response.statusCode);
+    }
+    return DesignKnitCategory.fromJson(Map<String, dynamic>.from(data['category'] as Map));
+  }
+
+  Future<List<Design>> getDesigns({String? machineType}) async {
+    final uri = Uri.parse('$baseUrl/designs').replace(
+      queryParameters: machineType == null ? null : {'machine_type': machineType},
+    );
+    final response = await ApiHttp.get(uri);
+    final data = _decodeMap(response.body);
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw ApiException(data['error']?.toString() ?? 'Failed to load designs', response.statusCode);
+    }
+    return (data['designs'] as List<dynamic>? ?? const [])
+        .map((item) => Design.fromJson(Map<String, dynamic>.from(item as Map)))
+        .toList();
+  }
+
+  Future<Design> createDesign({
+    required String designNo,
+    required String machineType,
+    required String knitCategoryId,
+    required String name,
+    required String notes,
+    required String combinedFileName,
+    required List<int> combinedFileBytes,
+    String? previewFileName,
+    List<int>? previewFileBytes,
+    String? previewContentType,
+  }) async {
+    final body = <String, dynamic>{
+      'design_no': designNo,
+      'machine_type': machineType,
+      'knit_category_id': knitCategoryId,
+      'name': name,
+      'notes': notes,
+      'combined_file': {
+        'name': combinedFileName,
+        'data': base64Encode(combinedFileBytes),
+      },
+      if (previewFileBytes != null && previewFileName != null)
+        'preview_file': {
+          'name': previewFileName,
+          'content_type': previewContentType,
+          'data': base64Encode(previewFileBytes),
+        },
+    };
+    final response = await http.post(
+      Uri.parse('$baseUrl/designs'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    ).timeout(const Duration(minutes: 3));
+    final data = _decodeMap(response.body);
+    if (response.statusCode != 201 || data['success'] != true) {
+      throw ApiException(data['error']?.toString() ?? 'Failed to save design', response.statusCode);
+    }
+    return Design.fromJson(Map<String, dynamic>.from(data['design'] as Map));
+  }
+
+  Future<List<int>> downloadDesignFile(String id) async {
+    final response = await http.get(Uri.parse('$baseUrl/designs/$id/file'))
+        .timeout(const Duration(minutes: 2));
+    if (response.statusCode != 200) {
+      final message = _decodeMap(response.body)['error']?.toString() ?? 'Failed to download combined design file';
+      throw ApiException(message, response.statusCode);
+    }
+    return response.bodyBytes;
   }
 
   Future<Machine> updateMachineStatus({
@@ -696,6 +789,8 @@ class ApiService {
     required String partyId,
     required String fabricId,
     required double gsm,
+    double? diameter,
+    double? stitchLength,
     required double orderQuantity,
     required List<String> machineIds,
     List<JobYarnRequirement> yarns = const [],
@@ -713,6 +808,8 @@ class ApiService {
       'party_id': partyId,
       'fabric_id': fabricId,
       'gsm': gsm,
+      'diameter': diameter,
+      'stitch_length': stitchLength,
       'order_quantity': orderQuantity,
       'machine_ids': machineIds,
       'yarns': yarns
@@ -811,6 +908,8 @@ class ApiService {
     required String partyId,
     required String fabricId,
     required double gsm,
+    double? diameter,
+    double? stitchLength,
     required double orderQuantity,
     List<String> machineIds = const [],
     List<JobYarnRequirement> yarns = const [],
@@ -821,6 +920,8 @@ class ApiService {
       'party_id': partyId,
       'fabric_id': fabricId,
       'gsm': gsm,
+      'diameter': diameter,
+      'stitch_length': stitchLength,
       'order_quantity': orderQuantity,
       'machine_ids': machineIds,
       'yarns': yarns
@@ -1480,9 +1581,112 @@ class Fabric {
 // MACHINE MODEL
 // ============================================================
 
+class DesignKnitCategory {
+  final String id;
+  final String machineType;
+  final String name;
+
+  const DesignKnitCategory({required this.id, required this.machineType, required this.name});
+
+  factory DesignKnitCategory.fromJson(Map<String, dynamic> json) => DesignKnitCategory(
+        id: json['id']?.toString() ?? '',
+        machineType: json['machine_type']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+      );
+}
+
+class Design {
+  final String id;
+  final String designNo;
+  final String machineType;
+  final String knitCategoryId;
+  final String knitCategoryName;
+  final String name;
+  final String notes;
+  final String combinedFileName;
+  final int combinedFileSize;
+  final String? previewFileName;
+  final String createdAt;
+
+  const Design({
+    required this.id,
+    required this.designNo,
+    required this.machineType,
+    required this.knitCategoryId,
+    required this.knitCategoryName,
+    required this.name,
+    required this.notes,
+    required this.combinedFileName,
+    required this.combinedFileSize,
+    required this.previewFileName,
+    required this.createdAt,
+  });
+
+  factory Design.fromJson(Map<String, dynamic> json) => Design(
+        id: json['id']?.toString() ?? '',
+        designNo: json['design_no']?.toString() ?? '',
+        machineType: json['machine_type']?.toString() ?? '',
+        knitCategoryId: json['knit_category_id']?.toString() ?? '',
+        knitCategoryName: json['knit_category_name']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        notes: json['notes']?.toString() ?? '',
+        combinedFileName: json['combined_file_name']?.toString() ?? '',
+        combinedFileSize: _toInt(json['combined_file_size']),
+        previewFileName: _toNullableString(json['preview_file_name']),
+        createdAt: json['created_at']?.toString() ?? '',
+      );
+}
+
+class MachineCurrentProduction {
+  final String jobNo;
+  final String partyName;
+  final String fabricName;
+  final double? diameter;
+  final double? gsm;
+  final double? stitchLength;
+  final double producedKg;
+  final double orderQuantityKg;
+
+  const MachineCurrentProduction({
+    required this.jobNo,
+    required this.partyName,
+    required this.fabricName,
+    required this.diameter,
+    required this.gsm,
+    required this.stitchLength,
+    required this.producedKg,
+    required this.orderQuantityKg,
+  });
+
+  factory MachineCurrentProduction.fromJson(Map<String, dynamic> json) {
+    return MachineCurrentProduction(
+      jobNo: json['job_no']?.toString() ?? '',
+      partyName: json['party_name']?.toString() ?? '',
+      fabricName: json['fabric_name']?.toString() ?? '',
+      diameter: json['diameter'] == null ? null : _toDouble(json['diameter']),
+      gsm: json['gsm'] == null ? null : _toDouble(json['gsm']),
+      stitchLength: json['stitch_length'] == null ? null : _toDouble(json['stitch_length']),
+      producedKg: _toDouble(json['produced_kg']),
+      orderQuantityKg: _toDouble(json['order_quantity_kg']),
+    );
+  }
+}
+
 class Machine {
   final String id;
   final String machineNo;
+  final String machineName;
+  final String machineType;
+  final String? designId;
+  final String designNo;
+  final double? gauge;
+  final double? dial;
+  final double? cylinder;
+  final int irCount;
+  final int sftCount;
+  final int merCount;
+  final int adjustmentCount;
+  final List<MachineCurrentProduction> currentProductions;
   final String status;
   final double rpm;
   final double counter;
@@ -1494,6 +1698,18 @@ class Machine {
   const Machine({
     required this.id,
     required this.machineNo,
+    required this.machineName,
+    required this.machineType,
+    required this.designId,
+    required this.designNo,
+    required this.gauge,
+    required this.dial,
+    required this.cylinder,
+    required this.irCount,
+    required this.sftCount,
+    required this.merCount,
+    required this.adjustmentCount,
+    required this.currentProductions,
     required this.status,
     required this.rpm,
     required this.counter,
@@ -1504,9 +1720,25 @@ class Machine {
   });
 
   factory Machine.fromJson(Map<String, dynamic> json) {
+    final rawProductions = json['current_productions'];
     return Machine(
       id: json['id']?.toString() ?? '',
       machineNo: json['machine_no']?.toString() ?? '',
+      machineName: json['machine_name']?.toString() ?? '',
+      machineType: json['machine_type']?.toString() ?? 'OTHER',
+      designId: _toNullableString(json['design_id']),
+      designNo: json['design_no']?.toString() ?? '',
+      gauge: json['gauge'] == null ? null : _toDouble(json['gauge']),
+      dial: json['dial'] == null ? null : _toDouble(json['dial']),
+      cylinder: json['cylinder'] == null ? null : _toDouble(json['cylinder']),
+      irCount: _toInt(json['ir_count']),
+      sftCount: _toInt(json['sft_count']),
+      merCount: _toInt(json['mer_count']),
+      adjustmentCount: _toInt(json['adjustment_count']),
+      currentProductions: rawProductions is List
+          ? rawProductions.whereType<Map>().map((item) =>
+              MachineCurrentProduction.fromJson(Map<String, dynamic>.from(item))).toList()
+          : const [],
       status: json['status']?.toString() ?? '',
       rpm: _toDouble(json['rpm']),
       counter: _toDouble(json['counter']),
@@ -1642,6 +1874,8 @@ class JobOrder {
   final String? machineId;
   final String machineNo;
   final double gsm;
+  final double? diameter;
+  final double? stitchLength;
   final double orderQuantity;
   final String status;
   final String createdAt;
@@ -1661,6 +1895,8 @@ class JobOrder {
     required this.machineId,
     required this.machineNo,
     required this.gsm,
+    this.diameter,
+    this.stitchLength,
     required this.orderQuantity,
     required this.status,
     required this.createdAt,
@@ -1698,6 +1934,10 @@ class JobOrder {
               ?.toString() ??
           '',
       gsm: _toDouble(json['gsm']),
+      diameter: json['diameter'] == null ? null : _toDouble(json['diameter']),
+      stitchLength: json['stitchLength'] == null && json['stitch_length'] == null
+          ? null
+          : _toDouble(json['stitchLength'] ?? json['stitch_length']),
       orderQuantity:
           _toDouble(json['orderQuantity'] ?? json['order_quantity']),
       status: json['status']?.toString() ?? '',

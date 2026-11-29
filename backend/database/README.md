@@ -5,3 +5,16 @@
 Do not run the fresh setup against a database that already contains BBJOMS data. Back up an existing database and verify which schema scripts have already been applied before running any migration. The app does not apply migrations at startup.
 
 The older `migrations/001` through `005` files create a legacy default-schema model and are not the bootstrap chain for the current backend, which uses `core`, `master`, `jobwork`, `inventory`, and `production` schemas. Migrations `006` and `007` add yarn returns/setting cloth and finished-fabric lots/dispatch to the BBJOMS 2.0 foundation. The fresh setup includes both. Migration `007` does not assume previously produced fabric is still physically on hand; reconcile existing rolls before making them dispatchable. For an existing database, back it up and apply each migration that has not already been run, after verifying its schema version and state. The app does not apply migrations at startup.
+
+Migrations `008_sampling.sql` and `009_sampling_manual_charges_and_production.sql` add the separate sampling register, manual per-yarn charges, and sample production tracking. Apply both to existing databases after backing up and confirming migrations 006 and 007 are present. The fresh setup includes them.
+
+Migration `010_setting_cloth_schema_repair.sql` safely creates the setting-cloth tables for existing databases where that section of migration 006 was not installed. It is additive and safe to re-run.
+
+
+Migration `011_machine_register_details.sql` adds machine name/type, Interlock and Sinker specifications, IR/SFT/MER/adjustment counts, and job Dia/SL fields used by the Machines register. It is included in fresh setup and can be applied to existing databases after backup.
+
+Migration `012_design_library.sql` adds the Jacquard design library and links machines to a design. Apply it to existing databases after backing up, or use the updated fresh setup for a new database. Design files are stored under `backend/storage/designs`; include that folder in backend backups.
+
+Migration `013_design_knit_categories.sql` separates designs into Sinker Jacquard and Interlock Jacquard groups, then user-defined knit types. Apply it after migration 012 and after assigning a Jacquard group and knit type to any designs already in the library. The migration stops safely if uncategorized design records remain.
+
+Migration 014 adds Fabric Sales, a customer-owned order flow separate from knitting jobwork. Apply it after migration 013 on existing databases; the fresh setup includes it. Its yarn purchase entries are order progress records and do not post yarn receipts or change inventory balances.

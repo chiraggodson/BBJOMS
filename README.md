@@ -30,6 +30,7 @@ BBJOMS is being rebuilt from scratch using clean separation between:
 - Yarn
 - Yarn Inventory
 - Machines
+- Jacquard Design Library
 - Job Orders
 - Production
 - Fabric

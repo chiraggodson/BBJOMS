@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_config.dart';
 import 'app_theme.dart';
@@ -35,12 +36,24 @@ class _AddMachinePageState extends State<AddMachinePage> {
   final _formKey = GlobalKey<FormState>();
 
   final _machineNoController = TextEditingController();
+  final _machineNameController = TextEditingController();
+  final _gaugeController = TextEditingController();
+  final _dialController = TextEditingController();
+  final _cylinderController = TextEditingController();
+  final _irCountController = TextEditingController();
+  final _sftCountController = TextEditingController();
+  final _merCountController = TextEditingController();
+  final _adjustmentCountController = TextEditingController();
   final _rpmController = TextEditingController();
   final _counterController = TextEditingController();
   final _rollSizeController = TextEditingController();
   final _kgPerHourController = TextEditingController();
 
   String _status = 'idle';
+  String _machineType = 'OTHER';
+  String? _designId;
+  List<Design> _designs = [];
+  bool _designsLoading = false;
   bool _saving = false;
 
   @override
@@ -51,6 +64,18 @@ class _AddMachinePageState extends State<AddMachinePage> {
 
     if (machine != null) {
       _machineNoController.text = machine.machineNo;
+      _machineNameController.text = machine.machineName;
+      _machineType = const {'INTERLOCK', 'SINKER', 'INTERLOCK_JACQ', 'SINKER_JACQ', 'OTHER'}.contains(machine.machineType.toUpperCase())
+          ? machine.machineType.toUpperCase()
+          : 'OTHER';
+      _designId = machine.designId;
+      _gaugeController.text = machine.gauge == null ? '' : _formatNumber(machine.gauge!);
+      _dialController.text = machine.dial == null ? '' : _formatNumber(machine.dial!);
+      _cylinderController.text = machine.cylinder == null ? '' : _formatNumber(machine.cylinder!);
+      _irCountController.text = machine.irCount.toString();
+      _sftCountController.text = machine.sftCount.toString();
+      _merCountController.text = machine.merCount.toString();
+      _adjustmentCountController.text = machine.adjustmentCount.toString();
       _rpmController.text = _formatNumber(machine.rpm);
       _counterController.text = _formatNumber(machine.counter);
       _rollSizeController.text = _formatNumber(machine.rollSize);
@@ -70,11 +95,30 @@ class _AddMachinePageState extends State<AddMachinePage> {
           ? normalizedStatus
           : 'idle';
     }
+    _loadDesigns(machineType: _machineType);
+  }
+
+  Future<void> _loadDesigns({String? machineType}) async {
+    setState(() => _designsLoading = true);
+    try {
+      final designs = await ApiService().getDesigns(machineType: machineType);
+      if (mounted && _machineType == machineType) setState(() { _designs = designs; _designsLoading = false; });
+    } catch (_) {
+      if (mounted && _machineType == machineType) setState(() => _designsLoading = false);
+    }
   }
 
   @override
   void dispose() {
     _machineNoController.dispose();
+    _machineNameController.dispose();
+    _gaugeController.dispose();
+    _dialController.dispose();
+    _cylinderController.dispose();
+    _irCountController.dispose();
+    _sftCountController.dispose();
+    _merCountController.dispose();
+    _adjustmentCountController.dispose();
     _rpmController.dispose();
     _counterController.dispose();
     _rollSizeController.dispose();
@@ -101,6 +145,16 @@ class _AddMachinePageState extends State<AddMachinePage> {
 
     final body = {
       'machine_no': _machineNoController.text.trim(),
+      'machine_name': _machineNameController.text.trim(),
+      'machine_type': _machineType,
+      'design_id': _designId,
+      'gauge': _machineType.startsWith('SINKER') ? null : double.tryParse(_gaugeController.text.trim()),
+      'dial': _machineType.startsWith('SINKER') ? null : double.tryParse(_dialController.text.trim()),
+      'cylinder': double.tryParse(_cylinderController.text.trim()),
+      'ir_count': int.tryParse(_irCountController.text.trim()) ?? 0,
+      'sft_count': int.tryParse(_sftCountController.text.trim()) ?? 0,
+      'mer_count': int.tryParse(_merCountController.text.trim()) ?? 0,
+      'adjustment_count': int.tryParse(_adjustmentCountController.text.trim()) ?? 0,
       'status': _status,
       'rpm': double.tryParse(_rpmController.text.trim()) ?? 0,
       'counter': double.tryParse(_counterController.text.trim()) ?? 0,
@@ -252,6 +306,19 @@ class _AddMachinePageState extends State<AddMachinePage> {
     );
   }
 
+  Widget _countField(
+    TextEditingController controller,
+    String label,
+    IconData icon,
+  ) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      decoration: _decoration(label, icon: icon),
+    );
+  }
+
   Widget _numberField(
     TextEditingController controller,
     String label,
@@ -354,7 +421,68 @@ class _AddMachinePageState extends State<AddMachinePage> {
                     ),
 
                     const SizedBox(height: 14),
-
+                    TextFormField(
+                      controller: _machineNameController,
+                      decoration: _decoration('Machine Name'),
+                    ),
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      value: _machineType,
+                      decoration: _decoration('Machine Type'),
+                      dropdownColor: _panel,
+                      items: const [
+                        DropdownMenuItem(value: 'INTERLOCK', child: Text('Interlock')),
+                        DropdownMenuItem(value: 'SINKER', child: Text('Sinker')),
+                        DropdownMenuItem(value: 'INTERLOCK_JACQ', child: Text('Interlock Jacq.')),
+                        DropdownMenuItem(value: 'SINKER_JACQ', child: Text('Sinker Jacq.')),
+                        DropdownMenuItem(value: 'OTHER', child: Text('Unclassified')),
+                      ],
+                      onChanged: _saving ? null : (value) {
+                        if (value != null) {
+                          setState(() {
+                            if (value != _machineType) _designId = null;
+                            _machineType = value;
+                          });
+                          _loadDesigns(machineType: value);
+                        }
+                      },
+                    ),
+                    if (_machineType.endsWith('_JACQ')) ...[
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        value: _designId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: _designsLoading ? 'Loading designs…' : 'Assigned design number',
+                          prefixIcon: const Icon(Icons.texture_outlined),
+                          helperText: _designs.isEmpty && !_designsLoading ? 'Add designs in the Designs module first.' : 'A design is required before this machine can run.',
+                        ),
+                        dropdownColor: _panel,
+                        items: [
+                          const DropdownMenuItem<String>(value: null, child: Text('No design assigned')),
+                          if (_designId != null && !_designs.any((design) => design.id == _designId))
+                            DropdownMenuItem(value: _designId, child: Text(widget.machine?.designNo.isNotEmpty == true ? widget.machine!.designNo : 'Current assigned design')),
+                          ..._designs.map((design) => DropdownMenuItem(value: design.id, child: Text('${design.designNo} • ${design.knitCategoryName}${design.name.isEmpty ? '' : ' • ${design.name}'}'))),
+                        ],
+                        onChanged: _designsLoading ? null : (value) => setState(() => _designId = value),
+                        validator: (value) => _status == 'running' && (value == null || value.isEmpty) ? 'Choose a design before setting the machine to Running' : null,
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 14,
+                      runSpacing: 14,
+                      children: [
+                        if (!_machineType.startsWith('SINKER')) SizedBox(width: 330, child: _numberField(_gaugeController, 'Gauge', Icons.straighten_outlined)),
+                        if (!_machineType.startsWith('SINKER')) SizedBox(width: 330, child: _numberField(_dialController, 'Dial', Icons.circle_outlined)),
+                        SizedBox(width: 330, child: _numberField(_cylinderController, 'Cylinder', Icons.settings_outlined)),
+                        SizedBox(width: 155, child: _countField(_irCountController, 'No. of IRs', Icons.filter_1_outlined)),
+                        SizedBox(width: 155, child: _countField(_sftCountController, 'No. of SFTs', Icons.filter_2_outlined)),
+                        SizedBox(width: 155, child: _countField(_merCountController, 'No. of MERs', Icons.filter_3_outlined)),
+                        SizedBox(width: 200, child: _countField(_adjustmentCountController, 'No. of Adjustments', Icons.tune_outlined)),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
                     DropdownButtonFormField<String>(
                       value: _status,
                       decoration: _decoration(

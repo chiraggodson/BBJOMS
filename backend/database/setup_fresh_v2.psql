@@ -1,11 +1,26 @@
 \set ON_ERROR_STOP on
+
+CREATE SCHEMA IF NOT EXISTS core;
+CREATE SCHEMA IF NOT EXISTS master;
+CREATE SCHEMA IF NOT EXISTS inventory;
+CREATE SCHEMA IF NOT EXISTS jobwork;
+CREATE SCHEMA IF NOT EXISTS production;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS citext;
 \echo 'Creating a fresh BBJOMS 2.0 database schema'
-\ir "Backups/New folder/001.sql"
-\ir "Backups/New folder/002.sql"
-\ir "Backups/New folder/003.sql"
-\ir "Backups/New folder/004.sql"
-\ir "Backups/New folder/005.sql"
-\ir "migrations/006_yarn_return_and_setting_cloth.sql"
-\ir "Backups/New folder/008.sql"
-\ir "migrations/007_dispatch.sql"
+\ir 'Backups/New folder/001.sql'
+\ir 'Backups/New folder/002.sql'
+\ir 'Backups/New folder/003.sql'
+\ir 'Backups/New folder/004.sql'
+\ir 'Backups/New folder/005.sql'
+\ir 'migrations/005_yarn_issue_core.sql'
+\ir 'migrations/006_yarn_return_and_setting_cloth.sql'
+\ir 'Backups/New folder/008.sql'
+\ir 'migrations/007_dispatch.sql'
+\ir 'migrations/008_sampling.sql'
+\ir 'migrations/009_sampling_manual_charges_and_production.sql'
+\ir 'migrations/011_machine_register_details.sql'
+\ir 'migrations/012_design_library.sql'
+\ir 'migrations/013_design_knit_categories.sql'
+\ir 'migrations/014_fabric_sales.sql'
 \echo 'Fresh BBJOMS schema is ready'

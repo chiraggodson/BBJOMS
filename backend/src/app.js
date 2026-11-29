@@ -12,9 +12,12 @@ const yarnReceiptRoutes = require('./routes/yarn_receipt.routes');
 const jobMaterialRoutes = require('./routes/job_material.routes');
 const reportRoutes = require('./routes/reports.routes');
 const dispatchRoutes = require('./routes/dispatch.routes');
+const samplingRoutes = require('./routes/sampling.routes');
+const designRoutes = require('./routes/design.routes');
+const fabricSalesRoutes = require('./routes/fabric_sales.routes');
 
 const allowedOrigins = new Set(
-  (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://192.168.1.69:3000')
+  (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://192.168.29.6:3000')
     .split(',')
     .map(origin => origin.trim())
     .filter(Boolean)
@@ -26,7 +29,10 @@ app.use(cors({
     return callback(new Error('Origin is not allowed by CORS'));
   },
 }));
-app.use(express.json({ limit: '1mb' }));
+app.use((req, res, next) => {
+  const isDesignUpload = req.method === 'POST' && /^\/api\/designs\/?$/.test(req.path);
+  express.json({ limit: isDesignUpload ? '40mb' : '1mb' })(req, res, next);
+});
 
 app.get('/api/health', (req, res) => {
   res.json({
@@ -70,5 +76,8 @@ app.use('/api/machines', machineRoutes);
 app.use('/api/yarns', yarnRoutes);
 app.use('/api/yarn-receipts', yarnReceiptRoutes);
 app.use('/api/dispatch', dispatchRoutes);
+app.use('/api/samplings', samplingRoutes);
+app.use('/api/designs', designRoutes);
+app.use('/api/fabric-sales', fabricSalesRoutes);
 
 module.exports = app;

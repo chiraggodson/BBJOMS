@@ -27,6 +27,17 @@ class _InventoryPageState extends State<InventoryPage> {
   List<Map<String, dynamic>> _movements = [];
   bool _loading = true;
   String? _error;
+  String _selectedCategory = 'Yarn';
+
+  static const List<String> _inventoryCategories = [
+    'Belts',
+    'Parts',
+    'Cams',
+    'Cylinders',
+    'Accessories',
+    'Needles',
+    'Yarn',
+  ];
 
   @override
   void initState() {
@@ -238,13 +249,14 @@ else {
 
   @override
   Widget build(BuildContext context) {
+    final isYarn = _selectedCategory == 'Yarn';
     final totalStock =
         _stock.fold<double>(0, (sum, row) => sum + _stockQty(row));
     final receiptsToday = _todayMovementTotal(true);
     final issuesToday = _todayMovementTotal(false);
 
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: isYarn ? _load : () async {},
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
@@ -253,94 +265,131 @@ else {
           children: [
             BBPageHeader(
               title: 'Inventory',
-              subtitle: 'Live yarn stock, receipts, issues and stock movement',
-              actions: [
-                IconButton(onPressed: _loading ? null : _load, tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
-                OutlinedButton.icon(onPressed: _addLocation, icon: const Icon(Icons.add_location_alt_outlined), label: const Text('Add location')),
-                OutlinedButton.icon(onPressed: _loading ? null : _issueYarn, icon: const Icon(Icons.north_east), label: const Text('Issue yarn')),
-                FilledButton.icon(onPressed: _loading ? null : _receiveYarn, icon: const Icon(Icons.south_west), label: const Text('Receive yarn')),
+              subtitle: 'Choose a category to view its inventory',
+              actions: isYarn
+                  ? [
+                      IconButton(
+                        onPressed: _loading ? null : _load,
+                        tooltip: 'Refresh',
+                        icon: const Icon(Icons.refresh),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _addLocation,
+                        icon: const Icon(Icons.add_location_alt_outlined),
+                        label: const Text('Add location'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _loading ? null : _issueYarn,
+                        icon: const Icon(Icons.north_east),
+                        label: const Text('Issue yarn'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _loading ? null : _receiveYarn,
+                        icon: const Icon(Icons.south_west),
+                        label: const Text('Receive yarn'),
+                      ),
+                    ]
+                  : const [],
+            ),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final category in _inventoryCategories)
+                  ChoiceChip(
+                    label: Text(category),
+                    selected: _selectedCategory == category,
+                    onSelected: (_) {
+                      if (_selectedCategory == category) return;
+                      setState(() => _selectedCategory = category);
+                    },
+                  ),
               ],
             ),
-            const SizedBox(height: 24),
-            if (_error != null) _ErrorBanner(message: _error!),
-            if (_error != null) const SizedBox(height: 16),
-            LayoutBuilder(
-              builder: (_, constraints) {
-                final stats = [
-                  _Stat(
-                    title: 'Yarn Stock',
-                    value: _loading ? '...' : _formatKg(totalStock),
-                    icon: Icons.all_inclusive,
-                  ),
-                  _Stat(
-                    title: 'Yarn Lots',
-                    value: _loading ? '...' : '${_stock.length}',
-                    icon: Icons.inventory_2_outlined,
-                  ),
-                  _Stat(
-                    title: 'Receipts Today',
-                    value: _loading ? '...' : _formatKg(receiptsToday),
-                    icon: Icons.south_west,
-                  ),
-                  _Stat(
-                    title: 'Issues Today',
-                    value: _loading ? '...' : _formatKg(issuesToday),
-                    icon: Icons.north_east,
-                  ),
-                ];
+            const SizedBox(height: 20),
+            if (isYarn) ...[
+              if (_error != null) _ErrorBanner(message: _error!),
+              if (_error != null) const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (_, constraints) {
+                  final stats = [
+                    _Stat(
+                      title: 'Yarn Stock',
+                      value: _loading ? '...' : _formatKg(totalStock),
+                      icon: Icons.all_inclusive,
+                    ),
+                    _Stat(
+                      title: 'Yarn Lots',
+                      value: _loading ? '...' : _stock.length.toString(),
+                      icon: Icons.inventory_2_outlined,
+                    ),
+                    _Stat(
+                      title: 'Receipts Today',
+                      value: _loading ? '...' : _formatKg(receiptsToday),
+                      icon: Icons.south_west,
+                    ),
+                    _Stat(
+                      title: 'Issues Today',
+                      value: _loading ? '...' : _formatKg(issuesToday),
+                      icon: Icons.north_east,
+                    ),
+                  ];
 
-                if (constraints.maxWidth < 760) {
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: stats,
-                  );
-                }
+                  if (constraints.maxWidth < 760) {
+                    return Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: stats,
+                    );
+                  }
 
-                return Row(
-                  children: [
-                    for (var i = 0; i < stats.length; i++) ...[
-                      Expanded(child: stats[i]),
-                      if (i != stats.length - 1) const SizedBox(width: 12),
+                  return Row(
+                    children: [
+                      for (var i = 0; i < stats.length; i++) ...[
+                        Expanded(child: stats[i]),
+                        if (i != stats.length - 1) const SizedBox(width: 12),
+                      ],
                     ],
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 20),
-            _Card(
-              title: 'Live Yarn Stock',
-              action: '${_stock.length} lots',
-              child: _loading
-                  ? const _LoadingBox()
-                  : _stock.isEmpty
-                      ? const _EmptyBox(
-                          icon: Icons.inventory_2_outlined,
-                          text: 'No yarn stock available.',
-                        )
-                      : Column(
-                          children: [
-                            for (final row in _stock) _stockRow(row),
-                          ],
-                        ),
-            ),
-            const SizedBox(height: 20),
-            _Card(
-              title: 'Recent Stock Movements',
-              action: '${_movements.length} records',
-              child: _loading
-                  ? const _LoadingBox()
-                  : _movements.isEmpty
-                      ? const _EmptyBox(
-                          icon: Icons.swap_vert,
-                          text: 'No stock movements found.',
-                        )
-                      : Column(
-                          children: [
-                            for (final row in _movements) _movementRow(row),
-                          ],
-                        ),
-            ),
+                  );
+                },
+              ),
+              const SizedBox(height: 20),
+              _Card(
+                title: 'Live Yarn Stock',
+                action: _stock.length.toString() + ' lots',
+                child: _loading
+                    ? const _LoadingBox()
+                    : _stock.isEmpty
+                        ? const _EmptyBox(
+                            icon: Icons.inventory_2_outlined,
+                            text: 'No yarn stock available.',
+                          )
+                        : Column(
+                            children: [
+                              for (final row in _stock) _stockRow(row),
+                            ],
+                          ),
+              ),
+              const SizedBox(height: 20),
+              _Card(
+                title: 'Recent Stock Movements',
+                action: _movements.length.toString() + ' records',
+                child: _loading
+                    ? const _LoadingBox()
+                    : _movements.isEmpty
+                        ? const _EmptyBox(
+                            icon: Icons.swap_vert,
+                            text: 'No stock movements found.',
+                          )
+                        : Column(
+                            children: [
+                              for (final row in _movements) _movementRow(row),
+                            ],
+                          ),
+              ),
+            ] else
+              _CategoryPlaceholder(category: _selectedCategory),
           ],
         ),
       ),
@@ -489,6 +538,54 @@ else {
               fontSize: 11,
               fontWeight: FontWeight.w800,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CategoryPlaceholder extends StatelessWidget {
+  final String category;
+
+  const _CategoryPlaceholder({required this.category});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: _border),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: _accent.withValues(alpha: .10),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(
+              Icons.inventory_2_outlined,
+              color: _accent,
+              size: 26,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            '$category inventory',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Stock receiving and issue tracking are set up only for Yarn right now.',
+            style: TextStyle(color: _muted, fontSize: 13),
+            textAlign: TextAlign.center,
           ),
         ],
       ),

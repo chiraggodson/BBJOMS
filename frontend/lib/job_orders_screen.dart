@@ -1871,6 +1871,8 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
   Fabric? _selectedFabric;
 
   final _gsmController = TextEditingController();
+  final _diameterController = TextEditingController();
+  final _stitchLengthController = TextEditingController();
   final _quantityController = TextEditingController();
 
   final Set<String> _selectedMachineIds = {};
@@ -1889,6 +1891,8 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
   @override
   void dispose() {
     _gsmController.dispose();
+    _diameterController.dispose();
+    _stitchLengthController.dispose();
     _quantityController.dispose();
     for (final item in _selectedYarns) {
       item.dispose();
@@ -1937,6 +1941,15 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
     final gsm = double.tryParse(_gsmController.text.trim());
     if (gsm == null || gsm <= 0) {
       _showError('Enter a valid GSM.');
+      return;
+    }
+    final diaText = _diameterController.text.trim();
+    final diameter = diaText.isEmpty ? null : double.tryParse(diaText);
+    final slText = _stitchLengthController.text.trim();
+    final stitchLength = slText.isEmpty ? null : double.tryParse(slText);
+    if ((diaText.isNotEmpty && (diameter == null || diameter <= 0)) ||
+        (slText.isNotEmpty && (stitchLength == null || stitchLength <= 0))) {
+      _showError('Dia and SL must be positive numbers when entered.');
       return;
     }
 
@@ -2035,6 +2048,8 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
         partyId: partyId,
         fabricId: fabricId,
         gsm: gsm,
+        diameter: diameter,
+        stitchLength: stitchLength,
         orderQuantity: quantity,
         machineIds: _selectedMachineIds.toList(),
         yarns: jobYarns,
@@ -2269,6 +2284,24 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
                           const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: _textField(
+                      controller: _diameterController,
+                      label: 'Dia',
+                      hint: 'Example: 30',
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: _textField(
+                      controller: _stitchLengthController,
+                      label: 'SL',
+                      hint: 'Stitch length',
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     ),
                   ),
                   SizedBox(
@@ -2712,6 +2745,8 @@ class _EditJobOrderDialogState
   String get _jobNo => widget.details.job.jobNo;
 
   final _gsmController = TextEditingController();
+  final _diameterController = TextEditingController();
+  final _stitchLengthController = TextEditingController();
   final _quantityController = TextEditingController();
 
   final Set<String> _selectedMachineIds = {};
@@ -2730,6 +2765,8 @@ class _EditJobOrderDialogState
   @override
   void dispose() {
     _gsmController.dispose();
+    _diameterController.dispose();
+    _stitchLengthController.dispose();
     _quantityController.dispose();
 
     for (final item in _selectedYarns) {
@@ -2777,6 +2814,8 @@ class _EditJobOrderDialogState
       }
 
       _gsmController.text = _formatNumber(job.gsm);
+      _diameterController.text = job.diameter == null ? '' : _formatNumber(job.diameter!);
+      _stitchLengthController.text = job.stitchLength == null ? '' : _formatNumber(job.stitchLength!);
       _quantityController.text = _formatNumber(job.orderQuantity);
 
       final selectedMachines =
@@ -2867,6 +2906,15 @@ class _EditJobOrderDialogState
       _showError('Enter a valid GSM.');
       return;
     }
+    final diaText = _diameterController.text.trim();
+    final diameter = diaText.isEmpty ? null : double.tryParse(diaText);
+    final slText = _stitchLengthController.text.trim();
+    final stitchLength = slText.isEmpty ? null : double.tryParse(slText);
+    if ((diaText.isNotEmpty && (diameter == null || diameter <= 0)) ||
+        (slText.isNotEmpty && (stitchLength == null || stitchLength <= 0))) {
+      _showError('Dia and SL must be positive numbers when entered.');
+      return;
+    }
 
     final quantity = double.tryParse(
       _quantityController.text.trim(),
@@ -2934,6 +2982,8 @@ class _EditJobOrderDialogState
         partyId: _selectedParty!.id,
         fabricId: fabricId,
         gsm: gsm,
+        diameter: diameter,
+        stitchLength: stitchLength,
         orderQuantity: quantity,
         machineIds: _selectedMachineIds.toList(),
         yarns: jobYarns,
@@ -3176,6 +3226,24 @@ class _EditJobOrderDialogState
                           const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: _textField(
+                      controller: _diameterController,
+                      label: 'Dia',
+                      hint: 'Example: 30',
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: _textField(
+                      controller: _stitchLengthController,
+                      label: 'SL',
+                      hint: 'Stitch length',
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     ),
                   ),
                   SizedBox(
