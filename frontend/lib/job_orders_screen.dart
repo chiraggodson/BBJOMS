@@ -10,6 +10,55 @@ const _panel2 = BBTheme.black3;
 const _border = BBTheme.border;
 const _muted = BBTheme.muted;
 const _accent = BBTheme.red;
+const _jobStatuses = ['OPEN','RUNNING','PAUSED','YARN_REQUIRED','COMPLETED','CLOSED','CANCELLED'];
+
+String _jobStatusLabel(String status) => switch (status.toUpperCase()) {
+  'OPEN' => 'Open',
+  'RUNNING' => 'Running',
+  'PAUSED' => 'Paused',
+  'YARN_REQUIRED' || 'YARN NEEDED' => 'Yarn Req.',
+  'COMPLETED' => 'Completed',
+  'CLOSED' => 'Closed',
+  'CANCELLED' => 'Cancelled',
+  _ => status.isEmpty ? 'Unknown' : status,
+};
+
+Widget _jobStatusDropdown(String value, ValueChanged<String?> onChanged) => DropdownButtonFormField<String>(
+  initialValue: _jobStatuses.contains(value) ? value : 'OPEN',
+  decoration: const InputDecoration(labelText: 'Job Status'),
+  items: _jobStatuses.map((status) => DropdownMenuItem(value: status, child: Text(_jobStatusLabel(status)))).toList(),
+  onChanged: onChanged,
+);
+
+Future<DateTime?> _pickJobDueDate(BuildContext context, DateTime? selected) => showDatePicker(
+  context: context,
+  initialDate: selected ?? DateTime.now(),
+  firstDate: DateTime(2000),
+  lastDate: DateTime(2100),
+);
+
+String? _jobDateIso(DateTime? date) => date == null
+    ? null
+    : '${date.year.toString().padLeft(4,'0')}-${date.month.toString().padLeft(2,'0')}-${date.day.toString().padLeft(2,'0')}';
+
+Widget _jobDueDateField(BuildContext context, DateTime? date, ValueChanged<DateTime?> onChanged) => InkWell(
+  onTap: () async {
+    final picked = await _pickJobDueDate(context, date);
+    if (picked != null) onChanged(picked);
+  },
+  child: InputDecorator(
+    decoration: InputDecoration(
+      labelText: 'Target Delivery Date',
+      prefixIcon: const Icon(Icons.event_outlined),
+      suffixIcon: date == null ? null : IconButton(tooltip: 'Clear date', onPressed: () => onChanged(null), icon: const Icon(Icons.clear)),
+      filled: true,
+      fillColor: _panel2,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: _border)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: _border)),
+    ),
+    child: Text(date == null ? 'Choose a date' : _formatDateFromString(_jobDateIso(date)!)),
+  ),
+);
 
 class _Card extends StatelessWidget {
   final String title;
@@ -133,25 +182,21 @@ class _Status extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Color c = _muted;
+    final label = _jobStatusLabel(text);
 
-    if (text == 'Running' ||
-        text == 'Open' ||
-        text == 'Available') {
+    if (label == 'Running' || label == 'Open' || label == 'Available') {
       c = BBTheme.green;
     }
 
-    if (text == 'Yarn Needed' ||
-        text == 'Low Stock') {
+    if (label == 'Yarn Req.' || label == 'Low Stock') {
       c = const Color(0xFFF87171);
     }
 
-    if (text == 'Paused' ||
-        text == 'Pending') {
+    if (label == 'Paused' || label == 'Pending') {
       c = const Color(0xFFFBBF24);
     }
 
-    if (text == 'Closed' ||
-        text == 'Complete') {
+    if (label == 'Closed' || label == 'Completed' || label == 'Complete') {
       c = const Color(0xFFA78BFA);
     }
 
@@ -165,7 +210,7 @@ class _Status extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        text.isEmpty ? 'Unknown' : text,
+        label,
         style: TextStyle(
           color: c,
           fontSize: 10,
@@ -195,6 +240,7 @@ class _JobOrdersPageState extends State<JobOrdersPage> {
 
   bool _loading = true;
   String? _error;
+  String _selectedStatus = 'ALL';
 
   @override
   void initState() {
@@ -239,42 +285,67 @@ class _JobOrdersPageState extends State<JobOrdersPage> {
     final query =
         _searchController.text.trim().toLowerCase();
 
-    if (query.isEmpty) {
-      return _jobs;
-    }
-
     return _jobs.where((job) {
-      return job.jobNo.toLowerCase().contains(query) ||
-          job.partyName.toLowerCase().contains(query) ||
-          job.fabricName.toLowerCase().contains(query) ||
-          job.machineNo.toLowerCase().contains(query) ||
-          job.status.toLowerCase().contains(query) ||
-          job.gsm.toString().contains(query);
+      final matchesQuery = query.isEmpty || job.jobNo.toLowerCase().contains(query) ||
+          job.partyName.toLowerCase().contains(query) || job.fabricName.toLowerCase().contains(query) ||
+          job.machineNo.toLowerCase().contains(query) || _jobStatusLabel(job.status).toLowerCase().contains(query) || job.gsm.toString().contains(query);
+      return matchesQuery && (_selectedStatus == 'ALL' || job.status.toUpperCase() == _selectedStatus);
     }).toList();
   }
 
   int get _activeJobs {
     return _jobs.where(
-      (job) => job.status.toLowerCase() != 'closed',
+      (job) => !{'COMPLETED','CLOSED','CANCELLED'}.contains(job.status.toUpperCase()),
     ).length;
   }
 
   int get _runningJobs {
     return _jobs.where(
-      (job) => job.status.toLowerCase() == 'running',
+      (job) => job.status.toUpperCase() == 'RUNNING',
     ).length;
   }
 
   int get _yarnNeededJobs {
     return _jobs.where(
-      (job) => job.status.toLowerCase() == 'yarn needed',
+      (job) => job.status.toUpperCase() == 'YARN_REQUIRED',
     ).length;
   }
 
-  int get _closedJobs {
+  int get _completedJobs {
     return _jobs.where(
-      (job) => job.status.toLowerCase() == 'closed',
+      (job) => job.status.toUpperCase() == 'COMPLETED',
     ).length;
+  }
+
+  int get _pausedJobs => _jobs.where((job) => job.status.toUpperCase() == 'PAUSED').length;
+
+  Future<void> _changeJobStatus(JobOrder job, String status) async {
+    if (job.status.toUpperCase() == status) return;
+    if (status == 'COMPLETED' && job.remainingQuantity > 0.01) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Complete before full quantity?'),
+          content: Text('${_formatNumber(job.remainingQuantity)} kg remains. Mark ${job.jobNo} Completed anyway?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep Open')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Complete')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    try {
+      final updated = await _apiService.updateJobStatus(id: job.uuid, status: status);
+      if (!mounted) return;
+      setState(() {
+        final index = _jobs.indexWhere((item) => item.uuid == job.uuid);
+        if (index >= 0) _jobs[index] = updated;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${job.jobNo} is now ${_jobStatusLabel(updated.status)}.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
   }
 
   Future<void> _deleteJob(JobOrder job) async {
@@ -439,13 +510,18 @@ Future<void> _openNewJob() async {
                   Icons.play_circle_outline,
                 ),
                 _Stat(
-                  'Yarn Needed',
+                  'Paused',
+                  _pausedJobs.toString(),
+                  Icons.pause_circle_outline,
+                ),
+                _Stat(
+                  'Yarn Req.',
                   _yarnNeededJobs.toString(),
                   Icons.warning_amber_outlined,
                 ),
                 _Stat(
-                  'Closed',
-                  _closedJobs.toString(),
+                  'Completed',
+                  _completedJobs.toString(),
                   Icons.check_circle_outline,
                 ),
               ];
@@ -563,6 +639,21 @@ Future<void> _openNewJob() async {
 
                 const SizedBox(height: 16),
 
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(label: const Text('All'), selected: _selectedStatus == 'ALL', onSelected: (_) => setState(() => _selectedStatus = 'ALL')),
+                      for (final status in _jobStatuses)
+                        ChoiceChip(label: Text(_jobStatusLabel(status)), selected: _selectedStatus == status, onSelected: (_) => setState(() => _selectedStatus = status)),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
                 if (_loading)
                   const Padding(
                     padding:
@@ -608,6 +699,7 @@ Future<void> _openNewJob() async {
                     onOpen: _openJob,
                     onEdit: _editJob,
                     onDelete: _deleteJob,
+                    onStatusChange: _changeJobStatus,
                   ),
               ],
             ),
@@ -623,13 +715,22 @@ class _JobTable extends StatelessWidget {
   final Future<void> Function(JobOrder) onOpen;
   final Future<void> Function(JobOrder) onEdit;
   final Future<void> Function(JobOrder) onDelete;
+  final Future<void> Function(JobOrder, String) onStatusChange;
 
   const _JobTable({
     required this.jobs,
     required this.onOpen,
     required this.onEdit,
     required this.onDelete,
+    required this.onStatusChange,
   });
+
+  Widget _statusMenu(JobOrder job) => PopupMenuButton<String>(
+        tooltip: 'Change status',
+        onSelected: (status) => onStatusChange(job, status),
+        itemBuilder: (_) => _jobStatuses.map((status) => PopupMenuItem(value: status, child: Text(_jobStatusLabel(status)))).toList(),
+        child: _Status(job.status),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -735,7 +836,7 @@ class _JobTable extends StatelessWidget {
                           ),
                           const SizedBox(
                               height: 4),
-                          _Status(job.status),
+                          _statusMenu(job),
                         ],
                       ),
 
@@ -888,6 +989,10 @@ class _JobTable extends StatelessWidget {
                                 fontSize: 10,
                               ),
                             ),
+                            if (job.dueDate != null) ...[
+                              const SizedBox(height: 3),
+                              Text('Due ${_formatDateFromString(job.dueDate!)}', style: const TextStyle(color: _muted, fontSize: 10)),
+                            ],
                           ],
                         ),
                       ),
@@ -970,7 +1075,7 @@ class _JobTable extends StatelessWidget {
                       Expanded(
                         flex: 2,
                         child:
-                            _Status(job.status),
+                            _statusMenu(job),
                       ),
 
                       IconButton(
@@ -1027,6 +1132,29 @@ class _JobDetailsDialog extends StatefulWidget {
 class _JobDetailsDialogState extends State<_JobDetailsDialog> {
   final ApiService _api = ApiService();
   JobDetails get details => widget.details;
+
+  Future<void> _setStatus(BuildContext context, JobOrder job, String status) async {
+    if (status == 'COMPLETED' && job.remainingQuantity > 0.01) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Complete before full quantity?'),
+          content: Text('${_formatNumber(job.remainingQuantity)} kg remains. Mark ${job.jobNo} Completed anyway?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep Open')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Complete')),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+    try {
+      await _api.updateJobStatus(id: job.uuid, status: status);
+      if (context.mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
 
   Future<void> _addYarnReturn(JobOrder job) async {
     try {
@@ -1134,8 +1262,10 @@ class _JobDetailsDialogState extends State<_JobDetailsDialog> {
                         'Date Created',
                         _formatDateFromString(job.createdAt),
                       ),
+                      _DetailItem('Target Delivery', job.dueDate == null ? '—' : _formatDateFromString(job.dueDate!)),
                       _DetailItem('Party', job.partyName),
                       _DetailItem('Fabric', job.fabricName),
+                      if (job.notes.isNotEmpty) _DetailItem('Notes', job.notes),
                       _DetailItem('GSM', _formatNumber(job.gsm)),
                       _DetailItem(
                         'Order Quantity',
@@ -1172,10 +1302,27 @@ class _JobDetailsDialogState extends State<_JobDetailsDialog> {
                       ),
                       _MetricItem(
                         'Status',
-                        job.status.isEmpty ? 'Unknown' : job.status,
+                        _jobStatusLabel(job.status),
                         Icons.flag_outlined,
                       ),
                     ]),
+
+                    const SizedBox(height: 26),
+
+                    _sectionHeading('PRODUCTION HISTORY', Icons.history),
+                    const SizedBox(height: 12),
+                    if (details.production.isEmpty)
+                      const Text('No production has been recorded for this job yet.', style: TextStyle(color: _muted, fontSize: 12))
+                    else
+                      Column(children: [
+                        for (final entry in details.production)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.inventory_2_outlined, color: _accent),
+                            title: Text('${entry.rollNo.isEmpty ? 'Production' : 'Roll ${entry.rollNo}'} • ${_formatNumber(entry.quantityKg)} kg'),
+                            subtitle: Text('${_formatDateFromString(entry.productionDate)}${entry.machineNo.isEmpty ? '' : ' • Machine ${entry.machineNo}'}${entry.status.isEmpty ? '' : ' • ${entry.status}'}'),
+                          ),
+                      ]),
 
                     const SizedBox(height: 26),
 
@@ -1279,7 +1426,12 @@ class _JobDetailsDialogState extends State<_JobDetailsDialog> {
             label: const Text('Setting Cloth'),
           ),
           const SizedBox(width: 10),
-          _Status(job.status),
+          PopupMenuButton<String>(
+            tooltip: 'Change job status',
+            onSelected: (status) => _setStatus(context, job, status),
+            itemBuilder: (_) => _jobStatuses.map((status) => PopupMenuItem(value: status, child: Text(_jobStatusLabel(status)))).toList(),
+            child: _Status(job.status),
+          ),
           const SizedBox(width: 10),
           IconButton(
             tooltip: 'Close',
@@ -1874,6 +2026,9 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
   final _diameterController = TextEditingController();
   final _stitchLengthController = TextEditingController();
   final _quantityController = TextEditingController();
+  final _notesController = TextEditingController();
+  String _status = 'OPEN';
+  DateTime? _dueDate;
 
   final Set<String> _selectedMachineIds = {};
   final List<_SelectedJobYarn> _selectedYarns = [];
@@ -1894,6 +2049,7 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
     _diameterController.dispose();
     _stitchLengthController.dispose();
     _quantityController.dispose();
+    _notesController.dispose();
     for (final item in _selectedYarns) {
       item.dispose();
     }
@@ -2051,6 +2207,9 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
         diameter: diameter,
         stitchLength: stitchLength,
         orderQuantity: quantity,
+        status: _status,
+        dueDate: _jobDateIso(_dueDate),
+        notes: _notesController.text.trim(),
         machineIds: _selectedMachineIds.toList(),
         yarns: jobYarns,
       );
@@ -2316,10 +2475,14 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
                       ),
                     ),
                   ),
+                  SizedBox(width: width, child: _jobStatusDropdown(_status, (value) { if (value != null) setState(() => _status = value); })),
+                  SizedBox(width: width, child: _jobDueDateField(context, _dueDate, (value) => setState(() => _dueDate = value))),
                 ],
               );
             },
           ),
+          const SizedBox(height: 14),
+          _textField(controller: _notesController, label: 'Notes', hint: 'Optional job notes', maxLines: 3),
           const SizedBox(height: 28),
           _sectionTitle('Machines'),
           const SizedBox(height: 6),
@@ -2649,10 +2812,12 @@ class _NewJobOrderDialogState extends State<_NewJobOrderDialog> {
     required String label,
     required String hint,
     TextInputType? keyboardType,
+    int maxLines = 1,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
+      maxLines: maxLines,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
@@ -2748,6 +2913,9 @@ class _EditJobOrderDialogState
   final _diameterController = TextEditingController();
   final _stitchLengthController = TextEditingController();
   final _quantityController = TextEditingController();
+  final _notesController = TextEditingController();
+  String _status = 'OPEN';
+  DateTime? _dueDate;
 
   final Set<String> _selectedMachineIds = {};
   final List<_SelectedJobYarn> _selectedYarns = [];
@@ -2768,6 +2936,7 @@ class _EditJobOrderDialogState
     _diameterController.dispose();
     _stitchLengthController.dispose();
     _quantityController.dispose();
+    _notesController.dispose();
 
     for (final item in _selectedYarns) {
       item.dispose();
@@ -2817,6 +2986,9 @@ class _EditJobOrderDialogState
       _diameterController.text = job.diameter == null ? '' : _formatNumber(job.diameter!);
       _stitchLengthController.text = job.stitchLength == null ? '' : _formatNumber(job.stitchLength!);
       _quantityController.text = _formatNumber(job.orderQuantity);
+      _notesController.text = job.notes;
+      _status = _jobStatuses.contains(job.status.toUpperCase()) ? job.status.toUpperCase() : 'OPEN';
+      _dueDate = job.dueDate == null ? null : DateTime.tryParse(job.dueDate!);
 
       final selectedMachines =
           widget.details.machineIds
@@ -2985,6 +3157,9 @@ class _EditJobOrderDialogState
         diameter: diameter,
         stitchLength: stitchLength,
         orderQuantity: quantity,
+        status: _status,
+        dueDate: _jobDateIso(_dueDate),
+        notes: _notesController.text.trim(),
         machineIds: _selectedMachineIds.toList(),
         yarns: jobYarns,
       );
@@ -3260,10 +3435,15 @@ class _EditJobOrderDialogState
                       ),
                     ),
                   ),
+                  SizedBox(width: width, child: _jobStatusDropdown(_status, (value) { if (value != null) setState(() => _status = value); })),
+                  SizedBox(width: width, child: _jobDueDateField(context, _dueDate, (value) => setState(() => _dueDate = value))),
                 ],
               );
             },
           ),
+
+          const SizedBox(height: 14),
+          _textField(controller: _notesController, label: 'Notes', hint: 'Optional job notes', maxLines: 3),
 
           const SizedBox(height: 28),
 
@@ -3642,10 +3822,12 @@ class _EditJobOrderDialogState
     required String label,
     required String hint,
     TextInputType? keyboardType,
+  int maxLines = 1,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
+    maxLines: maxLines,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,

@@ -18,3 +18,9 @@ Migration `012_design_library.sql` adds the Jacquard design library and links ma
 Migration `013_design_knit_categories.sql` separates designs into Sinker Jacquard and Interlock Jacquard groups, then user-defined knit types. Apply it after migration 012 and after assigning a Jacquard group and knit type to any designs already in the library. The migration stops safely if uncategorized design records remain.
 
 Migration 014 adds Fabric Sales, a customer-owned order flow separate from knitting jobwork. Apply it after migration 013 on existing databases; the fresh setup includes it. Its yarn purchase entries are order progress records and do not post yarn receipts or change inventory balances.
+
+Migration 015 adds machine feeder and dial/cylinder needle specifications plus the company needle catalog used by Inventory and the Machines register. Apply it to existing databases after migration 014; the fresh setup includes it.
+
+Migration 016 adds the needle make/company name, butt number, and available quantity to the needle inventory. Apply it after migration 015 on existing databases; the fresh setup includes it.
+
+Migration 017 adds job target delivery dates, the Yarn Required status, and status resumption when yarn shortages are resolved. Apply it after migration 016 on existing databases; the fresh setup includes it.

@@ -4,25 +4,43 @@ const router = express.Router();
 const { validateYarnMix, sameYarnMix } = require('../domain/job_validation');
 
 const { COMPANY_ID } = require('../config');
+const JOB_STATUSES = new Set(['OPEN','RUNNING','PAUSED','YARN_REQUIRED','COMPLETED','CLOSED','CANCELLED']);
 
 function cleanString(v) { return v == null ? '' : String(v).trim(); }
+function validDate(value) {
+  const date = cleanString(value);
+  if (!date) return true;
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0,10) === date;
+}
 function toNumber(v, fallback = 0) {
   if (v == null || v === '') return fallback;
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
 }
 function uuid(v) { return String(v || ''); }
+function effectiveJobStatusFromState(status, resumeStatus, hasRequirements, shortage) {
+  if (status === 'YARN_REQUIRED' && hasRequirements && !shortage) return resumeStatus || 'OPEN';
+  if (shortage && ['OPEN','RUNNING'].includes(status)) return 'YARN_REQUIRED';
+  return status;
+}
+function effectiveJobStatus(status, resumeStatus, requirements, issuedByYarnId) {
+  const hasRequirements = requirements.length > 0;
+  const shortage = requirements.some(yarn =>
+    Number(yarn.required_kg || 0) - (issuedByYarnId.get(String(yarn.yarn_id)) || 0) > 0.01,
+  );
+  return effectiveJobStatusFromState(status,resumeStatus,hasRequirements,shortage);
+}
 
 
 async function getJobById(client, id) {
   const result = await client.query(`
     SELECT
-      j.id, j.job_no, j.job_date, j.party_id,
+      j.id, j.job_no, j.job_date, j.due_date, j.party_id,
       COALESCE(p.name,'') AS party_name,
       j.fabric_id, COALESCE(f.name,'') AS fabric_name,
       j.design_no, j.gsm AS job_gsm, j.diameter AS job_diameter,
       j.stitch_length AS job_stitch_length, j.order_quantity_kg,
-      j.status, j.notes, j.created_at, j.updated_at,
+      j.status, j.status_before_yarn_required, j.notes, j.created_at, j.updated_at,
       COALESCE(prod.produced_quantity,0) AS produced_quantity,
       GREATEST(j.order_quantity_kg-COALESCE(prod.produced_quantity,0),0) AS remaining_quantity,
       COALESCE((
@@ -108,24 +126,26 @@ async function getJobById(client, id) {
     SELECT
       fp.id, fp.job_order_id, fp.machine_id, fp.production_date,
       r.roll_no, r.net_weight_kg AS quantity_kg, r.meters, r.width_inches,
-      r.gsm, r.remarks, fp.status, fp.created_at
+      r.gsm, r.remarks, fp.status, fp.created_at, COALESCE(m.machine_no,'') AS machine_no
     FROM production.fabric_production fp
     LEFT JOIN production.fabric_production_rolls r ON r.production_id=fp.id
+    LEFT JOIN master.machines m ON m.id=fp.machine_id AND m.company_id=fp.company_id
     WHERE fp.job_order_id=$1
     ORDER BY fp.production_date DESC, fp.id DESC, r.roll_no
   `, [jobId]);
 
   const machineIds = (j.machine_ids || []).map(String);
   const machineNumbers = (j.machine_numbers || []).map(String);
+  const status = effectiveJobStatus(j.status, j.status_before_yarn_required, yarnLinks.rows, issuedByYarnId);
   return {
-    id: String(j.id), jobNo:j.job_no, jobDate:j.job_date,
+    id: String(j.id), jobNo:j.job_no, jobDate:j.job_date, createdAt:j.created_at,
     partyId: j.party_id ? String(j.party_id) : null, partyName:j.party_name,
     fabricId:j.fabric_id ? String(j.fabric_id) : null, fabricName:j.fabric_name,
     designNo:j.design_no || '', gsm: j.job_gsm == null ? 0 : Number(j.job_gsm),
     diameter:j.job_diameter == null ? null : Number(j.job_diameter),
     stitchLength:j.job_stitch_length == null ? null : Number(j.job_stitch_length),
     orderQuantity:Number(j.order_quantity_kg || 0), producedQuantity:Number(j.produced_quantity || 0),
-    remainingQuantity:Number(j.remaining_quantity || 0), status:j.status, notes:j.notes || '',
+    remainingQuantity:Number(j.remaining_quantity || 0), status, notes:j.notes || '', dueDate:j.due_date,
     machineIds, machineNumbers: machineNumbers.join(', '), machines: machineNumbers,
     yarns:yarns.map(y=>({
       id:String(y.id), yarnId:String(y.yarn_id), jobOrderId:String(y.job_order_id),
@@ -136,7 +156,8 @@ async function getJobById(client, id) {
       id:String(r.id), jobOrderId:String(r.job_order_id), machineId:r.machine_id ? String(r.machine_id):null,
       productionDate:r.production_date, rollNo:r.roll_no || '', quantityKg:Number(r.quantity_kg || 0),
       meters:r.meters == null ? 0:Number(r.meters), widthInches:r.width_inches == null ? null:Number(r.width_inches),
-      gsm:r.gsm == null ? null:Number(r.gsm), remarks:r.remarks || '', status:r.status
+      gsm:r.gsm == null ? null:Number(r.gsm), remarks:r.remarks || '', status:r.status,
+      machineNo:r.machine_no || '', createdAt:r.created_at
     }))
   };
 }
@@ -149,8 +170,23 @@ router.get('/', async (req,res)=>{
     if(status){values.push(status.toUpperCase()); conditions.push(`j.status=$${values.length}`);}
     const result=await pool.query(`
       SELECT
-        j.id,j.job_no,j.job_date,j.party_id,COALESCE(p.name,'') party_name,
+        j.id,j.job_no,j.job_date,j.created_at,j.due_date,j.party_id,COALESCE(p.name,'') party_name,
         j.fabric_id,COALESCE(f.name,'') fabric_name,j.gsm,j.diameter,j.stitch_length,j.order_quantity_kg,j.status,j.design_no,
+        j.status_before_yarn_required,j.notes,
+        EXISTS(SELECT 1 FROM jobwork.job_order_yarns jy WHERE jy.job_order_id=j.id) AS has_yarn_requirements,
+        EXISTS(
+          SELECT 1 FROM jobwork.job_order_yarns jy
+          WHERE jy.job_order_id=j.id AND jy.required_kg > COALESCE((
+            SELECT SUM(yil.quantity_kg - COALESCE((
+              SELECT SUM(rl.quantity_kg) FROM jobwork.yarn_return_lines rl
+              JOIN jobwork.yarn_returns rr ON rr.id=rl.return_id
+              WHERE rl.issue_line_id=yil.id AND rr.status='POSTED'
+            ),0))
+            FROM jobwork.yarn_issues yi
+            JOIN jobwork.yarn_issue_lines yil ON yil.issue_id=yi.id
+            WHERE yi.job_order_id=j.id AND yi.status='POSTED' AND yil.yarn_id=jy.yarn_id
+          ),0)+0.01
+        ) AS yarn_shortage,
         COALESCE(prod.produced_quantity,0) produced_quantity,
         GREATEST(j.order_quantity_kg-COALESCE(prod.produced_quantity,0),0) remaining_quantity,
         COALESCE((
@@ -183,6 +219,7 @@ router.get('/', async (req,res)=>{
       fabricId:j.fabric_id?String(j.fabric_id):null,gsm:j.gsm==null?0:Number(j.gsm),
       diameter:j.diameter==null?null:Number(j.diameter),stitchLength:j.stitch_length==null?null:Number(j.stitch_length),
       orderQuantity:Number(j.order_quantity_kg||0),producedQuantity:Number(j.produced_quantity||0),
+      status:effectiveJobStatusFromState(j.status,j.status_before_yarn_required,j.has_yarn_requirements,j.yarn_shortage),
       remainingQuantity:Number(j.remaining_quantity||0),machineIds:(j.machine_ids||[]).map(String),
       machineNumbers:(j.machine_numbers||[]).map(String).join(', ')}))});
   }catch(e){console.error('Get jobs failed:',e);res.status(500).json({success:false,error:e.message||'Failed to load job orders'});}
@@ -234,7 +271,11 @@ router.post('/',async(req,res)=>{
   const stitchValue=b.stitch_length??b.stitchLength??b.sl;
   const diameter=diameterValue==null||diameterValue===''?null:Number(diameterValue);
   const stitchLength=stitchValue==null||stitchValue===''?null:Number(stitchValue);
+  const status=cleanString(b.status).toUpperCase()||'OPEN';
+  const dueDate=b.due_date??b.dueDate??null;
   if(!partyId||!fabricId||qty<=0||gsm<=0)return res.status(400).json({success:false,error:'Party, fabric, GSM and order quantity are required'});
+  if(!JOB_STATUSES.has(status))return res.status(400).json({success:false,error:'Choose a valid job status'});
+  if(!validDate(dueDate))return res.status(400).json({success:false,error:'Target delivery date must be a valid date'});
   if((diameter!==null&&(!Number.isFinite(diameter)||diameter<=0))||(stitchLength!==null&&(!Number.isFinite(stitchLength)||stitchLength<=0)))return res.status(400).json({success:false,error:'Dia and stitch length must be positive numbers when entered.'});
   const machines=Array.isArray(b.machines??b.machine_ids??b.machineIds)?(b.machines??b.machine_ids??b.machineIds):[];
   const yarns=b.yarns===undefined?[]:b.yarns;
@@ -253,9 +294,9 @@ router.post('/',async(req,res)=>{
     const number=await client.query(`SELECT COALESCE(MAX(CAST(NULLIF(SUBSTRING(job_no FROM '^BBJO-([0-9]+)$'),'') AS INTEGER)),0)+1 next_no FROM jobwork.job_orders WHERE company_id=$1`,[COMPANY_ID]);
     const jobNo=`BBJO-${String(Number(number.rows[0].next_no)).padStart(5,'0')}`;
     const inserted=await client.query(`
-      INSERT INTO jobwork.job_orders(company_id,financial_year_id,job_no,job_date,party_id,fabric_id,design_no,gsm,diameter,stitch_length,order_quantity_kg,status,notes)
-      VALUES($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id
-    `,[COMPANY_ID,fy.rows[0].id,jobNo,b.job_date??b.jobDate??null,partyId,fabricId,cleanString(b.design_no??b.designNo)||null,gsm,diameter,stitchLength,qty,cleanString(b.status).toUpperCase()||'OPEN',cleanString(b.notes)||null]);
+      INSERT INTO jobwork.job_orders(company_id,financial_year_id,job_no,job_date,due_date,party_id,fabric_id,design_no,gsm,diameter,stitch_length,order_quantity_kg,status,status_before_yarn_required,notes)
+      VALUES($1,$2,$3,COALESCE($4::date,CURRENT_DATE),NULLIF($5,'')::date,$6,$7,$8,$9,$10,$11,$12,$13,CASE WHEN $13='YARN_REQUIRED' THEN 'OPEN' ELSE NULL END,NULLIF($14,'')) RETURNING id
+    `,[COMPANY_ID,fy.rows[0].id,jobNo,b.job_date??b.jobDate??null,cleanString(dueDate),partyId,fabricId,cleanString(b.design_no??b.designNo)||null,gsm,diameter,stitchLength,qty,status,cleanString(b.notes)]);
     const jobId=inserted.rows[0].id;
     for(const m of machines){
       const mid=typeof m==='object'?(m.machine_id??m.id):m;
@@ -296,6 +337,11 @@ await client.query(
 
 router.put('/:id',async(req,res)=>{
   const b=req.body||{};
+  const has=key=>Object.prototype.hasOwnProperty.call(b,key);
+  const status=has('status')?cleanString(b.status).toUpperCase():null;
+  const dueDate=b.due_date??b.dueDate;
+  if(status&&!JOB_STATUSES.has(status))return res.status(400).json({success:false,error:'Choose a valid job status'});
+  if(has('due_date')||has('dueDate'))if(!validDate(dueDate))return res.status(400).json({success:false,error:'Target delivery date must be a valid date'});
   if(b.yarns!==undefined){
     const yarnError=validateYarnMix(b.yarns);
     if(yarnError)return res.status(400).json({success:false,error:yarnError});
@@ -304,7 +350,7 @@ router.put('/:id',async(req,res)=>{
   try{
     await client.query('BEGIN');
     const id=req.params.id;
-    const exists=await client.query(`SELECT id,order_quantity_kg FROM jobwork.job_orders WHERE id=$1 AND company_id=$2 FOR UPDATE`,[id,COMPANY_ID]);
+    const exists=await client.query(`SELECT id,order_quantity_kg,status,status_before_yarn_required FROM jobwork.job_orders WHERE id=$1 AND company_id=$2 FOR UPDATE`,[id,COMPANY_ID]);
     if(!exists.rows.length){await client.query('ROLLBACK');return res.status(404).json({success:false,error:'Job order not found'});}
     let updateYarns=b.yarns!==undefined;
     const requestedOrder=b.order_quantity??b.orderQuantity;
@@ -338,10 +384,13 @@ router.put('/:id',async(req,res)=>{
       fabric_id=COALESCE($3,fabric_id),design_no=COALESCE(NULLIF($4,''),design_no),
       gsm=COALESCE($5,gsm),diameter=COALESCE($6,diameter),stitch_length=COALESCE($7,stitch_length),
       order_quantity_kg=COALESCE($8,order_quantity_kg),status=COALESCE(NULLIF($9,''),status),
-      notes=COALESCE(NULLIF($10,''),notes),updated_at=NOW() WHERE id=$11 AND company_id=$12
+      notes=CASE WHEN $10 THEN NULLIF($11,'') ELSE notes END,
+      due_date=CASE WHEN $12 THEN NULLIF($13,'')::date ELSE due_date END,
+      status_before_yarn_required=CASE WHEN $16 THEN CASE WHEN $9='YARN_REQUIRED' THEN COALESCE(status_before_yarn_required,status) ELSE NULL END ELSE status_before_yarn_required END,
+      updated_at=NOW() WHERE id=$14 AND company_id=$15
     `,[b.job_date??b.jobDate??null,b.party_id??b.partyId??null,b.fabric_id??b.fabricId??null,
       cleanString(b.design_no??b.designNo),toNumber(b.gsm)||null,diameter,stitchLength,toNumber(b.order_quantity??b.orderQuantity)||null,
-      cleanString(b.status).toUpperCase(),cleanString(b.notes),id,COMPANY_ID]);
+      status,has('notes'),cleanString(b.notes),has('due_date')||has('dueDate'),cleanString(dueDate),id,COMPANY_ID,has('status')]);
     if(b.machines!==undefined||b.machine_ids!==undefined||b.machineIds!==undefined){
       const list=b.machines??b.machine_ids??b.machineIds??[];
       await client.query(`DELETE FROM jobwork.job_order_machines WHERE job_order_id=$1`,[id]);
@@ -362,6 +411,33 @@ router.put('/:id',async(req,res)=>{
     res.json({success:true,job:savedJob});
   }catch(e){await client.query('ROLLBACK');console.error('Update job failed:',e);res.status(500).json({success:false,error:e.message});}
   finally{client.release();}
+});
+
+router.patch('/:id/status',async(req,res)=>{
+  const status=cleanString(req.body?.status).toUpperCase();
+  if(!JOB_STATUSES.has(status))return res.status(400).json({success:false,error:'Choose a valid job status'});
+  try{
+    const updated=await pool.query(`
+      UPDATE jobwork.job_orders SET
+        status_before_yarn_required=CASE WHEN $1='YARN_REQUIRED' THEN COALESCE(NULLIF(status,'YARN_REQUIRED'),status_before_yarn_required,'OPEN') ELSE NULL END,
+        status=$1,updated_at=NOW()
+      WHERE id=$2 AND company_id=$3 RETURNING id
+    `,[status,req.params.id,COMPANY_ID]);
+    if(!updated.rows.length)return res.status(404).json({success:false,error:'Job order not found'});
+    const job=await getJobById(pool,req.params.id);
+    return res.json({success:true,job});
+  }catch(e){console.error('Update job status failed:',e);return res.status(500).json({success:false,error:e.message||'Failed to update job status'});}
+});
+
+router.put('/close/:jobNo',async(req,res)=>{
+  try{
+    const result=await pool.query(`
+      UPDATE jobwork.job_orders SET status='CLOSED',status_before_yarn_required=NULL,updated_at=NOW()
+      WHERE job_no=$1 AND company_id=$2 RETURNING id
+    `,[req.params.jobNo,COMPANY_ID]);
+    if(!result.rows.length)return res.status(404).json({success:false,error:'Job order not found'});
+    return res.json({success:true,message:`${req.params.jobNo} closed successfully`});
+  }catch(e){console.error('Close job failed:',e);return res.status(500).json({success:false,error:e.message||'Failed to close job'});}
 });
 
 router.delete('/:id',async(req,res)=>{

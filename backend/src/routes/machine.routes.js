@@ -35,8 +35,15 @@ function mapMachine(row) {
     design_id: row.design_id == null ? null : String(row.design_id),
     design_no: row.design_no || '',
     gauge: row.gauge == null ? null : Number(row.gauge),
+    feeder_count: Number(row.feeder_count) || 0,
     dial: row.dial == null ? null : Number(row.dial),
     cylinder: row.cylinder == null ? null : Number(row.cylinder),
+    dial_needle_count: Number(row.dial_needle_count) || 0,
+    cylinder_needle_count: Number(row.cylinder_needle_count) || 0,
+    dial_needle_id: row.dial_needle_id == null ? null : String(row.dial_needle_id),
+    dial_needle_name: row.dial_needle_name || '',
+    cylinder_needle_id: row.cylinder_needle_id == null ? null : String(row.cylinder_needle_id),
+    cylinder_needle_name: row.cylinder_needle_name || '',
     ir_count: Number(row.ir_count) || 0,
     sft_count: Number(row.sft_count) || 0,
     mer_count: Number(row.mer_count) || 0,
@@ -58,7 +65,10 @@ function mapMachine(row) {
 const selectSql = `
   SELECT
     m.id, m.machine_no, m.machine_name, m.machine_type, m.design_id, d.design_no, m.gauge, m.dial,
-    m.cylinder, m.ir_count, m.sft_count, m.mer_count, m.adjustment_count,
+    m.feeder_count, m.cylinder, m.dial_needle_count, m.cylinder_needle_count,
+    m.dial_needle_id, dn.name AS dial_needle_name,
+    m.cylinder_needle_id, cn.name AS cylinder_needle_name,
+    m.ir_count, m.sft_count, m.mer_count, m.adjustment_count,
     m.status, m.rpm, m.counter, m.roll_size, m.is_active,
     m.created_at, m.updated_at,
     COALESCE(mg.name, '') AS machine_group_name,
@@ -68,6 +78,8 @@ const selectSql = `
   LEFT JOIN master.machine_groups mg ON mg.id = m.machine_group_id
   LEFT JOIN master.floors f ON f.id = m.floor_id
   LEFT JOIN master.designs d ON d.id = m.design_id AND d.company_id = m.company_id
+  LEFT JOIN inventory.needles dn ON dn.id = m.dial_needle_id AND dn.company_id=m.company_id
+  LEFT JOIN inventory.needles cn ON cn.id = m.cylinder_needle_id AND cn.company_id=m.company_id
   LEFT JOIN LATERAL (
     SELECT json_agg(json_build_object(
       'job_no', active.job_no,
@@ -100,7 +112,7 @@ const selectSql = `
       ) prod ON true
       WHERE jom.machine_id = m.id
         AND j.company_id = m.company_id
-        AND j.status IN ('OPEN', 'RUNNING', 'PAUSED')
+        AND j.status IN ('OPEN', 'RUNNING', 'PAUSED', 'YARN_REQUIRED')
       ORDER BY j.job_date DESC, j.created_at DESC
       LIMIT 5
     ) active
@@ -165,12 +177,22 @@ router.post('/', async (req, res) => {
     const storedGauge = isSinker ? null : optionalNumber(req.body?.gauge);
     const dial = isSinker ? null : optionalNumber(req.body?.dial);
     const cylinder = optionalNumber(req.body?.cylinder);
+    const feederCount = Number(req.body?.feeder_count ?? 0);
+    const dialNeedleCount = Number(req.body?.dial_needle_count ?? 0);
+    const cylinderNeedleCount = Number(req.body?.cylinder_needle_count ?? 0);
+    const dialNeedleId = String(req.body?.dial_needle_id || '').trim() || null;
+    const cylinderNeedleId = String(req.body?.cylinder_needle_id || '').trim() || null;
     const counts = ['ir_count', 'sft_count', 'mer_count', 'adjustment_count'].map(key => {
       const value = Number(req.body?.[key] ?? 0);
       return Number.isInteger(value) ? value : Number.NaN;
     });
-    if ([rpm, counter, rollSize, storedGauge, dial, cylinder, ...counts].some(value => Number.isNaN(value) || value < 0)) {
+    if ([rpm, counter, rollSize, storedGauge, dial, cylinder, feederCount, dialNeedleCount, cylinderNeedleCount, ...counts].some(value => value !== null && (!Number.isFinite(value) || value < 0)) || ![feederCount,dialNeedleCount,cylinderNeedleCount,...counts].every(Number.isInteger)) {
       return res.status(400).json({ success: false, error: 'Machine specifications and counts must be non-negative numbers; counts must be whole numbers' });
+    }
+    for (const needleId of [dialNeedleId,cylinderNeedleId].filter(Boolean)) {
+      if (!UUID_RE.test(needleId)) return res.status(400).json({ success: false, error: 'Choose a valid needle from inventory' });
+      const needle = await pool.query('SELECT id FROM inventory.needles WHERE id=$1 AND company_id=$2 AND is_active=TRUE', [needleId,COMPANY_ID]);
+      if (!needle.rows.length) return res.status(400).json({ success: false, error: 'Choose a valid needle from inventory' });
     }
 
     const duplicate = await pool.query(`
@@ -195,14 +217,15 @@ router.post('/', async (req, res) => {
     const result = await pool.query(`
       INSERT INTO master.machines (
         company_id, machine_no, machine_name, machine_type, gauge, dial, cylinder,
+        feeder_count, dial_needle_count, cylinder_needle_count, dial_needle_id, cylinder_needle_id,
         ir_count, sft_count, mer_count, adjustment_count,
         machine_group_id, floor_id, status, rpm, counter, roll_size, is_active, design_id
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
       RETURNING id
     `, [
       COMPANY_ID, machineNo, String(req.body?.machine_name ?? '').trim(), machineType,
-      storedGauge, dial, cylinder, ...counts, groupId, floorId, status,
+      storedGauge, dial, cylinder, feederCount, dialNeedleCount, cylinderNeedleCount, dialNeedleId, cylinderNeedleId, ...counts, groupId, floorId, status,
       rpm, counter, rollSize, req.body?.is_active !== false, designId
     ]);
     const full = await pool.query(`${selectSql} WHERE m.id=$1`, [result.rows[0].id]);
@@ -298,11 +321,23 @@ router.put('/:id', async (req, res) => {
     const gauge = optional('gauge');
     const dial = optional('dial');
     const cylinder = optional('cylinder');
+    const feederCount = has('feeder_count') ? Number(req.body.feeder_count ?? 0) : null;
+    const dialNeedleCount = has('dial_needle_count') ? Number(req.body.dial_needle_count ?? 0) : null;
+    const cylinderNeedleCount = has('cylinder_needle_count') ? Number(req.body.cylinder_needle_count ?? 0) : null;
+    const dialNeedleId = has('dial_needle_id') ? (String(req.body.dial_needle_id || '').trim() || null) : undefined;
+    const cylinderNeedleId = has('cylinder_needle_id') ? (String(req.body.cylinder_needle_id || '').trim() || null) : undefined;
     const count = key => has(key) ? Number(req.body[key] ?? 0) : null;
     const counts = ['ir_count','sft_count','mer_count','adjustment_count'].map(count);
-    const numeric = [rpm,counter,rollSize,...counts.filter(value => value !== null),...([gauge,dial,cylinder].filter((value, i) => [has('gauge'),has('dial'),has('cylinder')][i] && value !== null))];
-    if (numeric.some(value => !Number.isFinite(value) || value < 0) || counts.some(value => value !== null && !Number.isInteger(value))) {
+    const newCounts = [feederCount,dialNeedleCount,cylinderNeedleCount];
+    const needleIds = [dialNeedleId,cylinderNeedleId].filter(id => id !== undefined && id !== null);
+    const numeric = [rpm,counter,rollSize,...counts.filter(value => value !== null),...newCounts.filter(value => value !== null),...([gauge,dial,cylinder].filter((value, i) => [has('gauge'),has('dial'),has('cylinder')][i] && value !== null))];
+    if (numeric.some(value => !Number.isFinite(value) || value < 0) || [...counts,...newCounts].some(value => value !== null && !Number.isInteger(value))) {
       return res.status(400).json({ success: false, error: 'Machine specifications and counts must be non-negative numbers; counts must be whole numbers' });
+    }
+    for (const needleId of needleIds) {
+      if (!UUID_RE.test(needleId)) return res.status(400).json({ success: false, error: 'Choose a valid needle from inventory' });
+      const needle = await pool.query('SELECT id FROM inventory.needles WHERE id=$1 AND company_id=$2 AND is_active=TRUE', [needleId,COMPANY_ID]);
+      if (!needle.rows.length) return res.status(400).json({ success: false, error: 'Choose a valid needle from inventory' });
     }
 
     const result = await pool.query(`
@@ -313,17 +348,24 @@ router.put('/:id', async (req, res) => {
         gauge=CASE WHEN $8 IN ('SINKER','SINKER_JACQ') THEN NULL WHEN $9 THEN $10::numeric ELSE gauge END,
         dial=CASE WHEN $8 IN ('SINKER','SINKER_JACQ') THEN NULL WHEN $11 THEN $12::numeric ELSE dial END,
         cylinder=CASE WHEN $13 THEN $14::numeric ELSE cylinder END,
-        ir_count=CASE WHEN $15 THEN $16 ELSE ir_count END,
-        sft_count=CASE WHEN $17 THEN $18 ELSE sft_count END,
-        mer_count=CASE WHEN $19 THEN $20 ELSE mer_count END,
-        adjustment_count=CASE WHEN $21 THEN $22 ELSE adjustment_count END,
-        design_id=CASE WHEN $23 THEN $24::uuid ELSE design_id END,
+        feeder_count=CASE WHEN $15 THEN $16 ELSE feeder_count END,
+        dial_needle_count=CASE WHEN $17 THEN $18 ELSE dial_needle_count END,
+        cylinder_needle_count=CASE WHEN $19 THEN $20 ELSE cylinder_needle_count END,
+        dial_needle_id=CASE WHEN $21 THEN $22::uuid ELSE dial_needle_id END,
+        cylinder_needle_id=CASE WHEN $23 THEN $24::uuid ELSE cylinder_needle_id END,
+        ir_count=CASE WHEN $25 THEN $26 ELSE ir_count END,
+        sft_count=CASE WHEN $27 THEN $28 ELSE sft_count END,
+        mer_count=CASE WHEN $29 THEN $30 ELSE mer_count END,
+        adjustment_count=CASE WHEN $31 THEN $32 ELSE adjustment_count END,
+        design_id=CASE WHEN $33 THEN $34::uuid ELSE design_id END,
         updated_at=NOW()
-      WHERE id=$25 AND company_id=$26
+      WHERE id=$35 AND company_id=$36
       RETURNING id
     `, [
       machineNo,status,rpm,counter,rollSize,has('machine_name'),String(req.body?.machine_name ?? '').trim(),machineType,
       has('gauge'),gauge,has('dial'),dial,has('cylinder'),cylinder,
+      has('feeder_count'),feederCount,has('dial_needle_count'),dialNeedleCount,has('cylinder_needle_count'),cylinderNeedleCount,
+      has('dial_needle_id'),dialNeedleId,has('cylinder_needle_id'),cylinderNeedleId,
       has('ir_count'),counts[0],has('sft_count'),counts[1],has('mer_count'),counts[2],has('adjustment_count'),counts[3],
       has('design_id'),designId,req.params.id,COMPANY_ID
     ]);

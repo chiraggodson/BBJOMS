@@ -309,6 +309,64 @@ class ApiService {
         .toList();
   }
 
+  Future<List<Needle>> getNeedles() async {
+    final response = await ApiHttp.get(Uri.parse('$baseUrl/needles'));
+    final data = _decodeMap(response.body);
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw ApiException(data['error']?.toString() ?? 'Failed to load needles', response.statusCode);
+    }
+    return (data['needles'] as List<dynamic>? ?? const [])
+        .map((item) => Needle.fromJson(Map<String, dynamic>.from(item as Map)))
+        .toList();
+  }
+
+  Future<Needle> addNeedle({
+    required String companyName,
+    required String name,
+    required String buttNo,
+    required int availableQuantity,
+  }) async {
+    final response = await ApiHttp.post(
+      Uri.parse('$baseUrl/needles'),
+      headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+      body: jsonEncode({
+        'company_name': companyName,
+        'name': name,
+        'butt_no': buttNo,
+        'available_quantity': availableQuantity,
+      }),
+    );
+    final data = _decodeMap(response.body);
+    if (response.statusCode != 201 || data['success'] != true) {
+      throw ApiException(data['error']?.toString() ?? 'Failed to add needle', response.statusCode);
+    }
+    return Needle.fromJson(Map<String, dynamic>.from(data['needle'] as Map));
+  }
+
+  Future<Needle> updateNeedle({
+    required String id,
+    required String companyName,
+    required String name,
+    required String buttNo,
+    required int availableQuantity,
+  }) async {
+    final response = await ApiHttp.put(
+      Uri.parse('$baseUrl/needles/$id'),
+      headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+      body: jsonEncode({
+        'company_name': companyName,
+        'name': name,
+        'butt_no': buttNo,
+        'available_quantity': availableQuantity,
+      }),
+    );
+    final data = _decodeMap(response.body);
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw ApiException(data['error']?.toString() ?? 'Failed to update needle', response.statusCode);
+    }
+    return Needle.fromJson(Map<String, dynamic>.from(data['needle'] as Map));
+  }
+
   Future<List<DesignKnitCategory>> getDesignKnitCategories({required String machineType}) async {
     final uri = Uri.parse('$baseUrl/designs/categories').replace(
       queryParameters: {'machine_type': machineType},
@@ -792,6 +850,9 @@ class ApiService {
     double? diameter,
     double? stitchLength,
     required double orderQuantity,
+    required String status,
+    String? dueDate,
+    String notes = '',
     required List<String> machineIds,
     List<JobYarnRequirement> yarns = const [],
   }) async {
@@ -811,6 +872,9 @@ class ApiService {
       'diameter': diameter,
       'stitch_length': stitchLength,
       'order_quantity': orderQuantity,
+      'status': status,
+      'due_date': dueDate,
+      'notes': notes,
       'machine_ids': machineIds,
       'yarns': yarns
           .map(
@@ -911,6 +975,9 @@ class ApiService {
     double? diameter,
     double? stitchLength,
     required double orderQuantity,
+    required String status,
+    String? dueDate,
+    String notes = '',
     List<String> machineIds = const [],
     List<JobYarnRequirement> yarns = const [],
   }) async {
@@ -923,6 +990,9 @@ class ApiService {
       'diameter': diameter,
       'stitch_length': stitchLength,
       'order_quantity': orderQuantity,
+      'status': status,
+      'due_date': dueDate,
+      'notes': notes,
       'machine_ids': machineIds,
       'yarns': yarns
           .map(
@@ -963,6 +1033,19 @@ class ApiService {
     return JobOrder.fromJson(
       Map<String, dynamic>.from(data['job'] as Map),
     );
+  }
+
+  Future<JobOrder> updateJobStatus({required String id, required String status}) async {
+    final response = await ApiHttp.patch(
+      Uri.parse('$baseUrl/jobs/$id/status'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'status': status}),
+    );
+    final data = _tryDecode(response.body);
+    if (response.statusCode != 200 || data is! Map<String, dynamic> || data['success'] != true || data['job'] is! Map) {
+      throw ApiException(_extractError(data, 'Failed to update job status'), response.statusCode);
+    }
+    return JobOrder.fromJson(Map<String, dynamic>.from(data['job'] as Map));
   }
 
   // ============================================================
@@ -1672,6 +1755,33 @@ class MachineCurrentProduction {
   }
 }
 
+class Needle {
+  final String id;
+  final String companyName;
+  final String name;
+  final String buttNo;
+  final int availableQuantity;
+  final String description;
+
+  const Needle({
+    required this.id,
+    required this.companyName,
+    required this.name,
+    required this.buttNo,
+    required this.availableQuantity,
+    this.description = '',
+  });
+
+  factory Needle.fromJson(Map<String, dynamic> json) => Needle(
+        id: json['id']?.toString() ?? '',
+        companyName: json['company_name']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        buttNo: json['butt_no']?.toString() ?? '',
+        availableQuantity: _toInt(json['available_quantity']),
+        description: json['description']?.toString() ?? '',
+      );
+}
+
 class Machine {
   final String id;
   final String machineNo;
@@ -1679,9 +1789,15 @@ class Machine {
   final String machineType;
   final String? designId;
   final String designNo;
-  final double? gauge;
+  final int feederCount;
   final double? dial;
   final double? cylinder;
+  final int dialNeedleCount;
+  final int cylinderNeedleCount;
+  final String? dialNeedleId;
+  final String dialNeedleName;
+  final String? cylinderNeedleId;
+  final String cylinderNeedleName;
   final int irCount;
   final int sftCount;
   final int merCount;
@@ -1702,9 +1818,15 @@ class Machine {
     required this.machineType,
     required this.designId,
     required this.designNo,
-    required this.gauge,
+    required this.feederCount,
     required this.dial,
     required this.cylinder,
+    required this.dialNeedleCount,
+    required this.cylinderNeedleCount,
+    required this.dialNeedleId,
+    required this.dialNeedleName,
+    required this.cylinderNeedleId,
+    required this.cylinderNeedleName,
     required this.irCount,
     required this.sftCount,
     required this.merCount,
@@ -1728,9 +1850,15 @@ class Machine {
       machineType: json['machine_type']?.toString() ?? 'OTHER',
       designId: _toNullableString(json['design_id']),
       designNo: json['design_no']?.toString() ?? '',
-      gauge: json['gauge'] == null ? null : _toDouble(json['gauge']),
+      feederCount: _toInt(json['feeder_count']),
       dial: json['dial'] == null ? null : _toDouble(json['dial']),
       cylinder: json['cylinder'] == null ? null : _toDouble(json['cylinder']),
+      dialNeedleCount: _toInt(json['dial_needle_count']),
+      cylinderNeedleCount: _toInt(json['cylinder_needle_count']),
+      dialNeedleId: _toNullableString(json['dial_needle_id']),
+      dialNeedleName: json['dial_needle_name']?.toString() ?? '',
+      cylinderNeedleId: _toNullableString(json['cylinder_needle_id']),
+      cylinderNeedleName: json['cylinder_needle_name']?.toString() ?? '',
       irCount: _toInt(json['ir_count']),
       sftCount: _toInt(json['sft_count']),
       merCount: _toInt(json['mer_count']),
@@ -1878,6 +2006,8 @@ class JobOrder {
   final double? stitchLength;
   final double orderQuantity;
   final String status;
+  final String? dueDate;
+  final String notes;
   final String createdAt;
   final String yarnsUsed;
   final double actualProduction;
@@ -1899,6 +2029,8 @@ class JobOrder {
     this.stitchLength,
     required this.orderQuantity,
     required this.status,
+    required this.dueDate,
+    required this.notes,
     required this.createdAt,
     required this.yarnsUsed,
     required this.actualProduction,
@@ -1941,6 +2073,8 @@ class JobOrder {
       orderQuantity:
           _toDouble(json['orderQuantity'] ?? json['order_quantity']),
       status: json['status']?.toString() ?? '',
+      dueDate: _toNullableString(json['dueDate'] ?? json['due_date']),
+      notes: json['notes']?.toString() ?? '',
       createdAt:
           (json['createdAt'] ??
                   json['created_at'] ??
@@ -1984,23 +2118,25 @@ class JobDetails {
   final JobOrder job;
   final List<String> machineIds;
   final List<JobYarnRequirement> yarns;
+  final List<JobProductionEntry> production;
 
   const JobDetails({
     required this.job,
     required this.machineIds,
     required this.yarns,
+    required this.production,
   });
 
   factory JobDetails.fromJson(Map<String, dynamic> json) {
     // /jobs/details/:id returns the complete job object directly:
     // { success, id, jobNo, ..., machineIds, yarns, production }.
     // Older responses may wrap the job in a `job` object.
-    final rawMachines = json['machines'] is List
-        ? json['machines'] as List
-        : json['machineIds'] is List
-            ? json['machineIds'] as List
-            : json['machine_ids'] is List
-                ? json['machine_ids'] as List
+    final rawMachines = json['machineIds'] is List
+        ? json['machineIds'] as List
+        : json['machine_ids'] is List
+            ? json['machine_ids'] as List
+            : json['machines'] is List
+                ? json['machines'] as List
                 : const [];
 
     final rawYarns =
@@ -2074,8 +2210,36 @@ class JobDetails {
                               : null,
         );
       }).where((yarn) => yarn.yarnId.isNotEmpty).toList(),
+      production: (json['production'] is List ? json['production'] as List : const [])
+          .whereType<Map>()
+          .map((item) => JobProductionEntry.fromJson(Map<String, dynamic>.from(item)))
+          .toList(),
     );
   }
+}
+
+class JobProductionEntry {
+  final String rollNo;
+  final double quantityKg;
+  final String productionDate;
+  final String machineNo;
+  final String status;
+
+  const JobProductionEntry({
+    required this.rollNo,
+    required this.quantityKg,
+    required this.productionDate,
+    required this.machineNo,
+    required this.status,
+  });
+
+  factory JobProductionEntry.fromJson(Map<String, dynamic> json) => JobProductionEntry(
+        rollNo: (json['rollNo'] ?? json['roll_no'])?.toString() ?? '',
+        quantityKg: _toDouble(json['quantityKg'] ?? json['quantity_kg']),
+        productionDate: (json['productionDate'] ?? json['production_date'] ?? json['createdAt'] ?? json['created_at'])?.toString() ?? '',
+        machineNo: (json['machineNo'] ?? json['machine_no'])?.toString() ?? '',
+        status: json['status']?.toString() ?? '',
+      );
 }
 
 // ============================================================

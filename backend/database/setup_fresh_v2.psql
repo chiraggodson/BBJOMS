@@ -23,4 +23,7 @@ CREATE EXTENSION IF NOT EXISTS citext;
 \ir 'migrations/012_design_library.sql'
 \ir 'migrations/013_design_knit_categories.sql'
 \ir 'migrations/014_fabric_sales.sql'
+\ir 'migrations/015_machine_feeders_and_needles.sql'
+\ir 'migrations/016_needle_inventory_details.sql'
+\ir 'migrations/017_job_order_status_delivery.sql'
 \echo 'Fresh BBJOMS schema is ready'

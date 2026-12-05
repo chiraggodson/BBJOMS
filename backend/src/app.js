@@ -15,9 +15,10 @@ const dispatchRoutes = require('./routes/dispatch.routes');
 const samplingRoutes = require('./routes/sampling.routes');
 const designRoutes = require('./routes/design.routes');
 const fabricSalesRoutes = require('./routes/fabric_sales.routes');
+const needleRoutes = require('./routes/needle.routes');
 
 const allowedOrigins = new Set(
-  (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://192.168.29.6:3000')
+  (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://192.168.1.69:3000')
     .split(',')
     .map(origin => origin.trim())
     .filter(Boolean)
@@ -79,5 +80,6 @@ app.use('/api/dispatch', dispatchRoutes);
 app.use('/api/samplings', samplingRoutes);
 app.use('/api/designs', designRoutes);
 app.use('/api/fabric-sales', fabricSalesRoutes);
+app.use('/api/needles', needleRoutes);
 
 module.exports = app;

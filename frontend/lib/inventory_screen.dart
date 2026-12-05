@@ -25,7 +25,9 @@ class _InventoryPageState extends State<InventoryPage> {
 
   List<Map<String, dynamic>> _stock = [];
   List<Map<String, dynamic>> _movements = [];
+  List<Needle> _needles = [];
   bool _loading = true;
+  bool _needlesLoading = false;
   String? _error;
   String _selectedCategory = 'Yarn';
 
@@ -79,6 +81,79 @@ class _InventoryPageState extends State<InventoryPage> {
       builder: (_) => YarnIssueDialog(api: _businessApi, yarnApi: _api),
     );
     if (saved == true && mounted) await _load();
+  }
+
+  Future<void> _loadNeedles() async {
+    setState(() => _needlesLoading = true);
+    try {
+      final needles = await _businessApi.getNeedles();
+      if (mounted) setState(() { _needles = needles; _needlesLoading = false; });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _needlesLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+      }
+    }
+  }
+
+  Future<void> _editNeedle([Needle? needle]) async {
+    final companyController = TextEditingController(text: needle?.companyName ?? '');
+    final nameController = TextEditingController(text: needle?.name ?? '');
+    final buttController = TextEditingController(text: needle?.buttNo ?? '');
+    final quantityController = TextEditingController(text: needle?.availableQuantity.toString() ?? '0');
+    final values = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(needle == null ? 'Add needle' : 'Edit needle'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: companyController, autofocus: true, decoration: const InputDecoration(labelText: 'Company name / make')),
+              TextField(controller: nameController, decoration: const InputDecoration(labelText: 'Needle name')),
+              TextField(controller: buttController, decoration: const InputDecoration(labelText: 'Butt No.')),
+              TextField(controller: quantityController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Available in inventory')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final quantity = int.tryParse(quantityController.text.trim());
+              if (companyController.text.trim().isEmpty || nameController.text.trim().isEmpty || quantity == null || quantity < 0) return;
+              Navigator.pop(dialogContext, {
+                'company_name': companyController.text.trim(),
+                'name': nameController.text.trim(),
+                'butt_no': buttController.text.trim(),
+                'available_quantity': quantity.toString(),
+              });
+            },
+            child: Text(needle == null ? 'Add' : 'Save'),
+          ),
+        ],
+      ),
+    );
+    companyController.dispose();
+    nameController.dispose();
+    buttController.dispose();
+    quantityController.dispose();
+    if (values == null) return;
+    try {
+      final companyName = values['company_name']!;
+      final name = values['name']!;
+      final buttNo = values['butt_no']!;
+      final availableQuantity = int.parse(values['available_quantity']!);
+      if (needle == null) {
+        await _businessApi.addNeedle(companyName: companyName, name: name, buttNo: buttNo, availableQuantity: availableQuantity);
+      } else {
+        await _businessApi.updateNeedle(id: needle.id, companyName: companyName, name: name, buttNo: buttNo, availableQuantity: availableQuantity);
+      }
+      await _loadNeedles();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
   }
 
   double _number(dynamic value) {
@@ -250,6 +325,7 @@ else {
   @override
   Widget build(BuildContext context) {
     final isYarn = _selectedCategory == 'Yarn';
+    final isNeedles = _selectedCategory == 'Needles';
     final totalStock =
         _stock.fold<double>(0, (sum, row) => sum + _stockQty(row));
     final receiptsToday = _todayMovementTotal(true);
@@ -266,7 +342,12 @@ else {
             BBPageHeader(
               title: 'Inventory',
               subtitle: 'Choose a category to view its inventory',
-              actions: isYarn
+              actions: isNeedles
+                  ? [
+                      IconButton(onPressed: _needlesLoading ? null : _loadNeedles, tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
+                      FilledButton.icon(onPressed: () => _editNeedle(), icon: const Icon(Icons.add), label: const Text('Add needle')),
+                    ]
+                  : isYarn
                   ? [
                       IconButton(
                         onPressed: _loading ? null : _load,
@@ -303,6 +384,7 @@ else {
                     onSelected: (_) {
                       if (_selectedCategory == category) return;
                       setState(() => _selectedCategory = category);
+                      if (category == 'Needles') _loadNeedles();
                     },
                   ),
               ],
@@ -386,6 +468,38 @@ else {
                             children: [
                               for (final row in _movements) _movementRow(row),
                             ],
+                          ),
+              ),
+            ] else if (isNeedles) ...[
+              _Card(
+                title: 'Needles',
+                action: '${_needles.length} types',
+                child: _needlesLoading
+                    ? const _LoadingBox()
+                    : _needles.isEmpty
+                        ? const _EmptyBox(icon: Icons.build_outlined, text: 'No needles in inventory yet. Add the needle types you use on your machines.')
+                        : SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: DataTable(
+                              columns: const [
+                                DataColumn(label: Text('Company / Make')),
+                                DataColumn(label: Text('Needle Name')),
+                                DataColumn(label: Text('Butt No.')),
+                                DataColumn(label: Text('Available in Inventory')),
+                                DataColumn(label: Text('')),
+                              ],
+                              rows: _needles.map((needle) => DataRow(cells: [
+                                DataCell(Text(needle.companyName)),
+                                DataCell(Text(needle.name)),
+                                DataCell(Text(needle.buttNo.isEmpty ? '—' : needle.buttNo)),
+                                DataCell(Text('${needle.availableQuantity}')),
+                                DataCell(IconButton(
+                                  tooltip: 'Edit needle',
+                                  onPressed: () => _editNeedle(needle),
+                                  icon: const Icon(Icons.edit_outlined, size: 18),
+                                )),
+                              ])).toList(),
+                            ),
                           ),
               ),
             ] else

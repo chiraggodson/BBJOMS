@@ -37,7 +37,6 @@ class _AddMachinePageState extends State<AddMachinePage> {
 
   final _machineNoController = TextEditingController();
   final _machineNameController = TextEditingController();
-  final _gaugeController = TextEditingController();
   final _dialController = TextEditingController();
   final _cylinderController = TextEditingController();
   final _irCountController = TextEditingController();
@@ -53,7 +52,14 @@ class _AddMachinePageState extends State<AddMachinePage> {
   String _machineType = 'OTHER';
   String? _designId;
   List<Design> _designs = [];
+  List<Needle> _needles = [];
+  String? _dialNeedleId;
+  String? _cylinderNeedleId;
+  final _feederCountController = TextEditingController();
+  final _dialNeedleCountController = TextEditingController();
+  final _cylinderNeedleCountController = TextEditingController();
   bool _designsLoading = false;
+  bool _needlesLoading = false;
   bool _saving = false;
 
   @override
@@ -69,7 +75,11 @@ class _AddMachinePageState extends State<AddMachinePage> {
           ? machine.machineType.toUpperCase()
           : 'OTHER';
       _designId = machine.designId;
-      _gaugeController.text = machine.gauge == null ? '' : _formatNumber(machine.gauge!);
+      _dialNeedleId = machine.dialNeedleId;
+      _cylinderNeedleId = machine.cylinderNeedleId;
+      _feederCountController.text = machine.feederCount.toString();
+      _dialNeedleCountController.text = machine.dialNeedleCount.toString();
+      _cylinderNeedleCountController.text = machine.cylinderNeedleCount.toString();
       _dialController.text = machine.dial == null ? '' : _formatNumber(machine.dial!);
       _cylinderController.text = machine.cylinder == null ? '' : _formatNumber(machine.cylinder!);
       _irCountController.text = machine.irCount.toString();
@@ -96,6 +106,17 @@ class _AddMachinePageState extends State<AddMachinePage> {
           : 'idle';
     }
     _loadDesigns(machineType: _machineType);
+    _loadNeedles();
+  }
+
+  Future<void> _loadNeedles() async {
+    setState(() => _needlesLoading = true);
+    try {
+      final needles = await ApiService().getNeedles();
+      if (mounted) setState(() { _needles = needles; _needlesLoading = false; });
+    } catch (_) {
+      if (mounted) setState(() => _needlesLoading = false);
+    }
   }
 
   Future<void> _loadDesigns({String? machineType}) async {
@@ -112,7 +133,9 @@ class _AddMachinePageState extends State<AddMachinePage> {
   void dispose() {
     _machineNoController.dispose();
     _machineNameController.dispose();
-    _gaugeController.dispose();
+    _feederCountController.dispose();
+    _dialNeedleCountController.dispose();
+    _cylinderNeedleCountController.dispose();
     _dialController.dispose();
     _cylinderController.dispose();
     _irCountController.dispose();
@@ -148,7 +171,11 @@ class _AddMachinePageState extends State<AddMachinePage> {
       'machine_name': _machineNameController.text.trim(),
       'machine_type': _machineType,
       'design_id': _designId,
-      'gauge': _machineType.startsWith('SINKER') ? null : double.tryParse(_gaugeController.text.trim()),
+      'feeder_count': int.tryParse(_feederCountController.text.trim()) ?? 0,
+      'dial_needle_count': int.tryParse(_dialNeedleCountController.text.trim()) ?? 0,
+      'cylinder_needle_count': int.tryParse(_cylinderNeedleCountController.text.trim()) ?? 0,
+      'dial_needle_id': _dialNeedleId,
+      'cylinder_needle_id': _cylinderNeedleId,
       'dial': _machineType.startsWith('SINKER') ? null : double.tryParse(_dialController.text.trim()),
       'cylinder': double.tryParse(_cylinderController.text.trim()),
       'ir_count': int.tryParse(_irCountController.text.trim()) ?? 0,
@@ -337,6 +364,24 @@ class _AddMachinePageState extends State<AddMachinePage> {
     );
   }
 
+  Widget _needleDropdown(String label, String? value, ValueChanged<String?> onChanged) {
+    return DropdownButtonFormField<String>(
+      value: value != null && _needles.any((needle) => needle.id == value) ? value : null,
+      isExpanded: true,
+      decoration: _decoration(_needlesLoading ? 'Loading $label…' : label, icon: Icons.build_outlined)
+          .copyWith(helperText: _needles.isEmpty && !_needlesLoading ? 'Add needles in Inventory → Needles.' : null),
+      dropdownColor: _panel,
+      items: [
+        const DropdownMenuItem<String>(value: null, child: Text('Not specified')),
+        ..._needles.map((needle) => DropdownMenuItem(
+              value: needle.id,
+              child: Text('${needle.name} • ${needle.companyName}${needle.buttNo.isEmpty ? '' : ' • Butt ${needle.buttNo}'}'),
+            )),
+      ],
+      onChanged: _needlesLoading || _saving ? null : onChanged,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final editing = widget.isEditing;
@@ -473,9 +518,13 @@ class _AddMachinePageState extends State<AddMachinePage> {
                       spacing: 14,
                       runSpacing: 14,
                       children: [
-                        if (!_machineType.startsWith('SINKER')) SizedBox(width: 330, child: _numberField(_gaugeController, 'Gauge', Icons.straighten_outlined)),
+                        SizedBox(width: 240, child: _countField(_feederCountController, 'No. of Feeders', Icons.view_week_outlined)),
                         if (!_machineType.startsWith('SINKER')) SizedBox(width: 330, child: _numberField(_dialController, 'Dial', Icons.circle_outlined)),
                         SizedBox(width: 330, child: _numberField(_cylinderController, 'Cylinder', Icons.settings_outlined)),
+                        SizedBox(width: 240, child: _countField(_dialNeedleCountController, 'No. of Needles in Dial', Icons.build_outlined)),
+                        SizedBox(width: 240, child: _countField(_cylinderNeedleCountController, 'No. of Needles in Cylinder', Icons.build_outlined)),
+                        SizedBox(width: 330, child: _needleDropdown('Dial Needle', _dialNeedleId, (value) => setState(() => _dialNeedleId = value))),
+                        SizedBox(width: 330, child: _needleDropdown('Cylinder Needle', _cylinderNeedleId, (value) => setState(() => _cylinderNeedleId = value))),
                         SizedBox(width: 155, child: _countField(_irCountController, 'No. of IRs', Icons.filter_1_outlined)),
                         SizedBox(width: 155, child: _countField(_sftCountController, 'No. of SFTs', Icons.filter_2_outlined)),
                         SizedBox(width: 155, child: _countField(_merCountController, 'No. of MERs', Icons.filter_3_outlined)),

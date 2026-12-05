@@ -24,7 +24,7 @@ router.get('/overview', async (_req, res) => {
     `, [COMPANY_ID]);
     const ops = await pool.query(`
       SELECT
-        (SELECT COUNT(*)::int FROM jobwork.job_orders WHERE company_id=$1 AND status IN ('OPEN','RUNNING','PAUSED')) AS open_jobs,
+        (SELECT COUNT(*)::int FROM jobwork.job_orders WHERE company_id=$1 AND status IN ('OPEN','RUNNING','PAUSED','YARN_REQUIRED')) AS open_jobs,
         (SELECT COALESCE(SUM(quantity_kg),0)::float FROM jobwork.fabric_lots WHERE company_id=$1 AND status='AVAILABLE') AS available_fabric_kg
     `, [COMPANY_ID]);
     res.json({success:true,summary:{...result.rows[0],...ops.rows[0]}});
