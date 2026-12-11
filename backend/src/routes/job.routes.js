@@ -295,7 +295,7 @@ router.post('/',async(req,res)=>{
     const jobNo=`BBJO-${String(Number(number.rows[0].next_no)).padStart(5,'0')}`;
     const inserted=await client.query(`
       INSERT INTO jobwork.job_orders(company_id,financial_year_id,job_no,job_date,due_date,party_id,fabric_id,design_no,gsm,diameter,stitch_length,order_quantity_kg,status,status_before_yarn_required,notes)
-      VALUES($1,$2,$3,COALESCE($4::date,CURRENT_DATE),NULLIF($5,'')::date,$6,$7,$8,$9,$10,$11,$12,$13,CASE WHEN $13='YARN_REQUIRED' THEN 'OPEN' ELSE NULL END,NULLIF($14,'')) RETURNING id
+      VALUES($1,$2,$3,COALESCE($4::date,CURRENT_DATE),NULLIF($5,'')::date,$6,$7,$8,$9,$10,$11,$12,$13,CASE WHEN $13::varchar='YARN_REQUIRED' THEN 'OPEN' ELSE NULL END,NULLIF($14,'')) RETURNING id
     `,[COMPANY_ID,fy.rows[0].id,jobNo,b.job_date??b.jobDate??null,cleanString(dueDate),partyId,fabricId,cleanString(b.design_no??b.designNo)||null,gsm,diameter,stitchLength,qty,status,cleanString(b.notes)]);
     const jobId=inserted.rows[0].id;
     for(const m of machines){
