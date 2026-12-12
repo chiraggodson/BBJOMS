@@ -284,7 +284,7 @@ router.post('/',async(req,res)=>{
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
-    const fy=await client.query(`SELECT id FROM core.financial_years WHERE company_id=$1 AND is_current AND NOT is_closed LIMIT 1`,[COMPANY_ID]);
+    const fy = { rows: [{ id: req.financialYearId }] };
     if(!fy.rows.length)throw new Error('No open financial year for company');
     const party=await client.query(`SELECT id FROM master.parties WHERE id=$1 AND company_id=$2 AND is_active`,[partyId,COMPANY_ID]);
     if(!party.rows.length)throw new Error('Selected party does not exist');
@@ -478,10 +478,9 @@ router.post('/:id/production',async(req,res)=>{
     if(!assigned.rows.length){await client.query('ROLLBACK');inTransaction=false;return res.status(400).json({success:false,error:'Machine is not assigned to this job order'});}
     const prod=await client.query(`
       INSERT INTO production.fabric_production(company_id,financial_year_id,job_order_id,machine_id,production_date,status,notes)
-      SELECT $1,fy.id,$2,$3,COALESCE($4::date,CURRENT_DATE),'DRAFT',$5
-      FROM core.financial_years fy WHERE fy.company_id=$1 AND fy.is_current AND NOT fy.is_closed
+      SELECT $1,$6,$2,$3,COALESCE($4::date,CURRENT_DATE),'DRAFT',$5
       RETURNING id
-    `,[COMPANY_ID,jobId,machineId,b.production_date??b.productionDate??null,cleanString(b.remarks)]);
+    `,[COMPANY_ID,jobId,machineId,b.production_date??b.productionDate??null,cleanString(b.remarks),req.financialYearId]);
     if(!prod.rows.length)throw new Error('No open financial year');
     const roll=await client.query(`
       INSERT INTO production.fabric_production_rolls(production_id,roll_no,gross_weight_kg,tare_weight_kg,net_weight_kg,meters,width_inches,gsm,remarks)
@@ -516,10 +515,9 @@ router.post('/production-batch',async(req,res)=>{
       if(!assigned.rows.length)throw new Error('Machine is not assigned to this job order');
       const prod=await client.query(`
         INSERT INTO production.fabric_production(company_id,financial_year_id,job_order_id,machine_id,production_date,status,notes)
-        SELECT $1,fy.id,$2,$3,COALESCE($4::date,CURRENT_DATE),'DRAFT',$5
-        FROM core.financial_years fy WHERE fy.company_id=$1 AND fy.is_current AND NOT fy.is_closed
+        SELECT $1,$6,$2,$3,COALESCE($4::date,CURRENT_DATE),'DRAFT',$5
         RETURNING id
-      `,[COMPANY_ID,jobId,machineId,b.production_date??b.productionDate??null,cleanString(b.remarks)]);
+      `,[COMPANY_ID,jobId,machineId,b.production_date??b.productionDate??null,cleanString(b.remarks),req.financialYearId]);
       if(!prod.rows.length)throw new Error('No open financial year');
       const roll=await client.query(`
         INSERT INTO production.fabric_production_rolls(production_id,roll_no,gross_weight_kg,tare_weight_kg,net_weight_kg,meters,width_inches,gsm,remarks)

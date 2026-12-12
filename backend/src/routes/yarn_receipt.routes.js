@@ -480,7 +480,7 @@ router.post('/issue-batch', async (req,res) => {
         throw new Error(`Job order ${jobId} was not found.`);
       }
 
-      const financialYearId = await currentFinancialYear(client,COMPANY_ID);
+      const financialYearId = await req.financialYearId;
       const issueNo = await nextIssueNo(client,COMPANY_ID,financialYearId);
 
       const issue = await client.query(`
@@ -743,7 +743,7 @@ router.post('/', async (req,res) => {
 
     if (!location.rows.length) throw new Error('Selected location was not found or is inactive.');
 
-    const financialYearId = await currentFinancialYear(client,companyId);
+    const financialYearId = await req.financialYearId;
     const receiptNo = await nextReceiptNo(client,companyId,financialYearId);
 
     const receipt = await client.query(`

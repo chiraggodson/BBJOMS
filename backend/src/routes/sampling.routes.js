@@ -75,7 +75,7 @@ router.post('/', async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const fy = await client.query(`SELECT id FROM core.financial_years WHERE company_id=$1 AND is_current AND NOT is_closed LIMIT 1`, [COMPANY_ID]);
+    const fy = { rows: [{ id: req.financialYearId }] };
     if (!fy.rows.length) throw new Error('No open financial year exists.');
     const party = await client.query(`SELECT id FROM master.parties WHERE id=$1 AND company_id=$2 AND is_active`, [partyId, COMPANY_ID]);
     if (!party.rows.length) throw new Error('Select an active customer.');

@@ -215,7 +215,7 @@ router.post('/', async (req, res) => {
     `, [lotIds, COMPANY_ID]);
     if (lots.rows.length !== lotIds.length) throw new Error('One or more selected lots are no longer available. Refresh and try again.');
     if (lots.rows.some(lot => String(lot.party_id) !== partyId)) throw new Error('All selected lots must belong to the selected party.');
-    const fy = await client.query(`SELECT id FROM core.financial_years WHERE company_id=$1 AND is_current AND NOT is_closed LIMIT 1`, [COMPANY_ID]);
+    const fy = { rows: [{ id: req.financialYearId }] };
     if (!fy.rows.length) throw new Error('No open financial year exists.');
     const inserted = await client.query(`
       INSERT INTO jobwork.fabric_dispatches(company_id,financial_year_id,party_id,dispatch_no,challan_date,transporter,vehicle_no,notes)

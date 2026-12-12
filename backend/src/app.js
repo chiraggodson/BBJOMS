@@ -16,6 +16,8 @@ const samplingRoutes = require('./routes/sampling.routes');
 const designRoutes = require('./routes/design.routes');
 const fabricSalesRoutes = require('./routes/fabric_sales.routes');
 const needleRoutes = require('./routes/needle.routes');
+const authRoutes = require('./routes/auth.routes');
+const { authenticate } = require('./middleware/auth');
 
 const allowedOrigins = new Set(
   (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://192.168.1.69:3000')
@@ -67,6 +69,10 @@ app.get('/api/health/database', async (req, res) => {
     });
   }
 });
+
+app.use('/api/auth', authRoutes.router);
+app.use('/api/admin', authRoutes.adminRouter);
+app.use('/api', authenticate);
 
 app.use('/api/parties', partyRoutes);
 app.use('/api/jobs', jobRoutes);

@@ -40,7 +40,7 @@ router.post('/:jobId/yarn-return', async (req,res) => {
     await client.query('BEGIN');
     const job = await client.query('SELECT id FROM jobwork.job_orders WHERE id=$1 AND company_id=$2 FOR UPDATE', [req.params.jobId, COMPANY_ID]);
     if (!job.rows.length) throw new Error('Job order not found.');
-    const fy = await client.query(`SELECT id FROM core.financial_years WHERE company_id=$1 AND is_current=true AND is_closed=false ORDER BY start_date DESC LIMIT 1`, [COMPANY_ID]);
+    const fy = { rows: [{ id: req.financialYearId }] };
     if (!fy.rows.length) throw new Error('No open financial year exists.');
     const header = await client.query(`INSERT INTO jobwork.yarn_returns(company_id,financial_year_id,job_order_id,status,notes) VALUES($1,$2,$3,'DRAFT',$4) RETURNING id,return_no`, [COMPANY_ID,fy.rows[0].id,req.params.jobId,clean(req.body?.notes)||null]);
     for (const line of entries) {
@@ -75,7 +75,7 @@ router.post('/:jobId/setting-cloth', async (req,res) => {
       SELECT j.id,j.order_quantity_kg FROM jobwork.job_orders j WHERE j.id=$1 AND j.company_id=$2 FOR UPDATE
     `, [req.params.jobId,COMPANY_ID]);
     if (!job.rows.length) throw new Error('Job order not found.');
-    const fy = await client.query(`SELECT id FROM core.financial_years WHERE company_id=$1 AND is_current=true AND is_closed=false ORDER BY start_date DESC LIMIT 1`, [COMPANY_ID]);
+    const fy = { rows: [{ id: req.financialYearId }] };
     if (!fy.rows.length) throw new Error('No open financial year exists.');
     const recipe = await client.query(`SELECT yarn_id,requirement_percent FROM jobwork.job_order_yarns WHERE job_order_id=$1 ORDER BY created_at,id`, [req.params.jobId]);
     if (!recipe.rows.length) throw new Error('This job order has no yarn percentages to calculate setting cloth consumption.');

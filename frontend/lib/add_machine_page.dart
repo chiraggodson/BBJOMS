@@ -8,6 +8,7 @@ import 'app_theme.dart';
 import 'package:http/http.dart' as http;
 
 import 'services/api_service.dart';
+import 'services/auth_session.dart';
 
 const _bg = BBTheme.canvas;
 const _panel = BBTheme.panel;
@@ -200,17 +201,19 @@ class _AddMachinePageState extends State<AddMachinePage> {
       final response = await (editing
               ? http.put(
                   uri,
-                  headers: const {
+                  headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
+                    ...AuthSession.requestHeaders,
                   },
                   body: jsonEncode(body),
                 )
               : http.post(
                   uri,
-                  headers: const {
+                  headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
+                    ...AuthSession.requestHeaders,
                   },
                   body: jsonEncode(body),
                 ))

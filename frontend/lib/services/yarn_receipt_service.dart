@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../app_config.dart';
+import 'auth_session.dart';
 import 'package:http/http.dart' as http;
 
 
@@ -95,8 +96,10 @@ class _TimeoutClient extends http.BaseClient {
   _TimeoutClient(this._inner);
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      _inner.send(request).timeout(const Duration(seconds: 20));
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    request.headers.addAll(AuthSession.requestHeaders);
+    return _inner.send(request).timeout(const Duration(seconds: 20));
+  }
 
   @override
   void close() => _inner.close();

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../app_config.dart';
 
 import 'api_http.dart';
+import 'auth_session.dart';
 
 class ApiService {
   static const String baseUrl = AppConfig.apiBaseUrl;
@@ -149,7 +150,7 @@ class ApiService {
 
     final response = await ApiHttp.post(
       uri,
-      headers: {'Content-Type': 'application/json'},
+      headers: {'Content-Type': 'application/json', ...AuthSession.requestHeaders},
       body: jsonEncode(body),
     );
 
@@ -439,7 +440,7 @@ class ApiService {
     };
     final response = await http.post(
       Uri.parse('$baseUrl/designs'),
-      headers: {'Content-Type': 'application/json'},
+      headers: {'Content-Type': 'application/json', ...AuthSession.requestHeaders},
       body: jsonEncode(body),
     ).timeout(const Duration(minutes: 3));
     final data = _decodeMap(response.body);
@@ -450,7 +451,10 @@ class ApiService {
   }
 
   Future<List<int>> downloadDesignFile(String id) async {
-    final response = await http.get(Uri.parse('$baseUrl/designs/$id/file'))
+    final response = await http.get(
+      Uri.parse('$baseUrl/designs/$id/file'),
+      headers: AuthSession.requestHeaders,
+    )
         .timeout(const Duration(minutes: 2));
     if (response.statusCode != 200) {
       final message = _decodeMap(response.body)['error']?.toString() ?? 'Failed to download combined design file';

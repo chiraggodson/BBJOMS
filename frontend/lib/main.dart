@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
@@ -14,6 +17,12 @@ import 'inventory_screen.dart';
 import 'reports_screen.dart';
 import 'dispatch_screen.dart';
 import 'fabric_sales_screen.dart';
+import 'daily_routine_dialog.dart';
+import 'settings_screen.dart';
+import 'app_config.dart';
+import 'services/api_http.dart';
+import 'services/auth_session.dart';
+import 'auth_screen.dart';
 
 void main() {
   runApp(const BBJOMSApp());
@@ -28,13 +37,20 @@ class BBJOMSApp extends StatelessWidget {
       title: 'BBJOMS — B&B KnitFab',
       debugShowCheckedModeBanner: false,
       theme: BBTheme.dark(),
-      home: const BBJOMSShell(),
+      home: const AuthGate(),
     );
   }
 }
 
 class BBJOMSShell extends StatefulWidget {
-  const BBJOMSShell({super.key});
+  final String financialYearName;
+  final VoidCallback onLogout;
+
+  const BBJOMSShell({
+    super.key,
+    required this.financialYearName,
+    required this.onLogout,
+  });
 
   @override
   State<BBJOMSShell> createState() => _BBJOMSShellState();
@@ -42,6 +58,132 @@ class BBJOMSShell extends StatefulWidget {
 
 class _BBJOMSShellState extends State<BBJOMSShell> {
   int _selectedIndex = 0;
+  bool _dailyChecklistEnabled = true;
+  bool? _serverConnected;
+  DateTime _clock = DateTime.now();
+  Timer? _clockTimer;
+  Timer? _healthTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _clock = DateTime.now());
+    });
+    _checkServer();
+    _healthTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _checkServer(),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_dailyChecklistEnabled) _showDailyRoutine();
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    _healthTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _checkServer() async {
+    var connected = false;
+    try {
+      final response = await ApiHttp.get(
+        Uri.parse(
+          '${AppConfig.apiBaseUrl.replaceFirst(RegExp(r'/api/?$'), '')}/api/health',
+        ),
+      );
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        connected = body is Map && body['success'] == true;
+      }
+    } catch (_) {
+      connected = false;
+    }
+    if (mounted && _serverConnected != connected) {
+      setState(() => _serverConnected = connected);
+    }
+  }
+
+  String get _clockText =>
+      '${_clock.hour.toString().padLeft(2, '0')}:${_clock.minute.toString().padLeft(2, '0')}';
+
+  String get _dateText =>
+      '${_clock.day.toString().padLeft(2, '0')}/${_clock.month.toString().padLeft(2, '0')}/${_clock.year}';
+
+  String get _userInitial {
+    final name =
+        '${AuthSession.user['displayName'] ?? AuthSession.user['username'] ?? 'A'}'
+            .trim();
+    return name.isEmpty ? 'A' : name.substring(0, 1).toUpperCase();
+  }
+
+  Future<void> _openSearch() async {
+    final selected = await showSearch<_NavigationItem?>(
+      context: context,
+      delegate: _ModuleSearchDelegate(_navigationItems),
+    );
+    if (selected == null || !mounted) return;
+    setState(() => _selectedIndex = _navigationItems.indexOf(selected));
+  }
+
+  void _showProfile() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('User profile'),
+        content: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: BBTheme.red,
+              child: Text(
+                _userInitial,
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
+            SizedBox(width: 14),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${AuthSession.user['displayName'] ?? 'Admin'}',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                SizedBox(height: 3),
+                Text(
+                  (AuthSession.user['roles'] as List? ?? const []).join(', '),
+                  style: TextStyle(color: BBTheme.muted),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showDailyRoutine() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => DailyRoutineDialog(
+        onOpenModule: (index) {
+          Navigator.of(dialogContext).pop();
+          if (mounted) setState(() => _selectedIndex = index);
+        },
+      ),
+    );
+  }
 
   final List<_NavigationItem> _navigationItems = const [
     _NavigationItem(
@@ -109,6 +251,11 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
       selectedIcon: Icons.bar_chart,
       label: 'Reports',
     ),
+    _NavigationItem(
+      icon: Icons.tune_outlined,
+      selectedIcon: Icons.tune,
+      label: 'Settings',
+    ),
   ];
 
   @override
@@ -172,26 +319,105 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
         children: [
           Image.asset(
             'assets/logo.png',
-            width: 34,
-            height: 34,
+            width: 32,
+            height: 32,
             fit: BoxFit.contain,
             errorBuilder: (_, __, ___) =>
                 const Icon(Icons.factory, color: BBTheme.red),
           ),
-          const SizedBox(width: 10),
-          const Text(
-            'B&B KnitFab',
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
+          const SizedBox(width: 8),
+          const Flexible(
+            child: Text(
+              'B&B KnitFab',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+            ),
           ),
         ],
       ),
       actions: [
         IconButton(
-          onPressed: () {},
-          tooltip: 'Notifications',
-          icon: const Icon(Icons.notifications_none),
+          onPressed: _openSearch,
+          tooltip: 'Search',
+          icon: const Icon(Icons.search),
+        ),
+        IconButton(
+          onPressed: _showDailyRoutine,
+          tooltip: 'Daily updates',
+          icon: const Icon(Icons.checklist),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'User account',
+          onSelected: (value) {
+            if (value == 'profile') _showProfile();
+            if (value == 'settings') setState(() => _selectedIndex = 13);
+            if (value == 'logout') widget.onLogout();
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'profile',
+              child: Text(
+                'Profile · ${AuthSession.user['displayName'] ?? 'User'}',
+              ),
+            ),
+            const PopupMenuItem(value: 'settings', child: Text('Settings')),
+            const PopupMenuItem(value: 'logout', child: Text('Sign out')),
+          ],
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 10),
+            child: CircleAvatar(
+              radius: 15,
+              backgroundColor: BBTheme.red,
+              child: Text(
+                'A',
+                style: TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ),
+          ),
         ),
       ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(28),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Row(
+            children: [
+              const Icon(Icons.access_time, size: 14, color: BBTheme.muted),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  '$_clockText  ·  $_dateText  ·  ${widget.financialYearName}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: BBTheme.muted, fontSize: 11),
+                ),
+              ),
+              const Spacer(),
+              Icon(
+                Icons.circle,
+                size: 8,
+                color: _serverConnected == true
+                    ? BBTheme.green
+                    : BBTheme.redLight,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                _serverConnected == null
+                    ? 'CHECKING SERVER'
+                    : _serverConnected!
+                    ? 'SERVER CONNECTED'
+                    : 'SERVER OFFLINE',
+                style: TextStyle(
+                  color: _serverConnected == true
+                      ? BBTheme.green
+                      : BBTheme.redLight,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -385,67 +611,6 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
                 },
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
-              child: Container(
-                padding: EdgeInsets.all(compact ? 8 : 11),
-                decoration: BoxDecoration(
-                  color: BBTheme.black2,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: BBTheme.black3),
-                ),
-                child: compact
-                    ? const Icon(
-                        Icons.person_outline,
-                        color: Colors.white70,
-                        size: 21,
-                      )
-                    : const Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 17,
-                            backgroundColor: BBTheme.red,
-                            child: Text(
-                              'A',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Admin',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                SizedBox(height: 2),
-                                Text(
-                                  'Administrator',
-                                  style: TextStyle(
-                                    color: Color(0xFF929292),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.more_vert,
-                            color: Color(0xFF858585),
-                            size: 18,
-                          ),
-                        ],
-                      ),
-              ),
-            ),
           ],
         ),
       ),
@@ -529,60 +694,141 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
   // responsible only for global controls prevents duplicated headers such as
   // "Reports" / "Inventory" / "Fabric" appearing twice on every page.
   Widget _buildTopBar({bool compact = false}) {
+    final serverColor = _serverConnected == true
+        ? BBTheme.green
+        : BBTheme.redLight;
+    final serverLabel = _serverConnected == null
+        ? 'CHECKING SERVER'
+        : _serverConnected!
+        ? 'SERVER CONNECTED'
+        : 'SERVER OFFLINE';
     return Container(
       height: 76,
-      padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 24),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 24),
       decoration: const BoxDecoration(
         color: BBTheme.black2,
         border: Border(bottom: BorderSide(color: BBTheme.border)),
       ),
       child: Row(
         children: [
-          const Spacer(),
-          if (!compact)
-            Container(
-              width: 250,
-              height: 38,
-              decoration: BoxDecoration(
-                color: BBTheme.black3,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: BBTheme.border),
+          if (compact)
+            IconButton(
+              onPressed: _openSearch,
+              tooltip: 'Search',
+              icon: const Icon(Icons.search, color: BBTheme.muted),
+            )
+          else
+            SizedBox(
+              width: 260,
+              height: 40,
+              child: TextField(
+                readOnly: true,
+                onTap: _openSearch,
+                decoration: InputDecoration(
+                  hintText: 'Search modules...',
+                  prefixIcon: const Icon(Icons.search, size: 19),
+                  contentPadding: EdgeInsets.zero,
+                  filled: true,
+                  fillColor: BBTheme.black3,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(7),
+                    borderSide: const BorderSide(color: BBTheme.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(7),
+                    borderSide: const BorderSide(color: BBTheme.border),
+                  ),
+                ),
               ),
-              child: const Row(
-                children: [
-                  SizedBox(width: 12),
-                  Icon(Icons.search, size: 18, color: BBTheme.subtle),
-                  SizedBox(width: 8),
+            ),
+          const Spacer(),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.access_time, size: 16, color: BBTheme.muted),
+              const SizedBox(width: 6),
+              Text(
+                _clockText,
+                style: const TextStyle(
+                  color: BBTheme.text,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (!compact) ...[
+                const SizedBox(width: 6),
+                Text(
+                  _dateText,
+                  style: const TextStyle(color: BBTheme.muted, fontSize: 11),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  widget.financialYearName,
+                  style: const TextStyle(
+                    color: BBTheme.redLight,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(width: 12),
+          Tooltip(
+            message: serverLabel,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.circle, size: 9, color: serverColor),
+                if (!compact) ...[
+                  const SizedBox(width: 7),
                   Text(
-                    'SEARCH...',
+                    serverLabel,
                     style: TextStyle(
-                      color: BBTheme.subtle,
-                      fontSize: 12,
+                      color: serverColor,
+                      fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: .8,
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
-          IconButton(
-            onPressed: () {},
-            tooltip: 'Notifications',
-            icon: const Icon(Icons.notifications_none, color: BBTheme.muted),
           ),
-          if (!compact) ...[
-            const SizedBox(width: 6),
-            Container(width: 1, height: 28, color: BBTheme.border),
-            const SizedBox(width: 16),
-            const Text(
-              'B&B KnitFab',
-              style: TextStyle(
-                color: BBTheme.muted,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+          const SizedBox(width: 8),
+          IconButton(
+            onPressed: _showDailyRoutine,
+            tooltip: 'Daily tasks',
+            icon: const Icon(Icons.checklist, color: BBTheme.muted),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'User account',
+            onSelected: (value) {
+              if (value == 'profile') _showProfile();
+              if (value == 'settings') setState(() => _selectedIndex = 13);
+              if (value == 'logout') widget.onLogout();
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'profile',
+                child: Text(
+                  'Profile · ${AuthSession.user['displayName'] ?? 'User'}',
+                ),
+              ),
+              const PopupMenuItem(value: 'settings', child: Text('Settings')),
+              const PopupMenuItem(value: 'logout', child: Text('Sign out')),
+            ],
+            child: CircleAvatar(
+              radius: 17,
+              backgroundColor: BBTheme.red,
+              child: Text(
+                _userInitial,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ],
+          ),
+          const SizedBox(width: 6),
         ],
       ),
     );
@@ -616,9 +862,72 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
         return const FabricSalesPage();
       case 12:
         return const ReportsPage();
+      case 13:
+        return SettingsPage(
+          serverConnected: _serverConnected,
+          apiBaseUrl: AppConfig.apiBaseUrl,
+          dailyChecklistEnabled: _dailyChecklistEnabled,
+          onDailyChecklistChanged: (value) {
+            setState(() => _dailyChecklistEnabled = value);
+          },
+          onCheckServer: _checkServer,
+          isAdministrator: AuthSession.isAdministrator,
+        );
       default:
         return const DashboardPage();
     }
+  }
+}
+
+class _ModuleSearchDelegate extends SearchDelegate<_NavigationItem?> {
+  final List<_NavigationItem> items;
+
+  _ModuleSearchDelegate(this.items);
+
+  List<_NavigationItem> get _matches => items
+      .where(
+        (item) => item.label.toLowerCase().contains(query.trim().toLowerCase()),
+      )
+      .toList();
+
+  @override
+  String get searchFieldLabel => 'Search BBJOMS modules';
+
+  @override
+  List<Widget>? buildActions(BuildContext context) => [
+    if (query.isNotEmpty)
+      IconButton(onPressed: () => query = '', icon: const Icon(Icons.clear)),
+  ];
+
+  @override
+  Widget? buildLeading(BuildContext context) => IconButton(
+    onPressed: () => close(context, null),
+    icon: const Icon(Icons.arrow_back),
+  );
+
+  @override
+  Widget buildResults(BuildContext context) => _buildMatches(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) => _buildMatches(context);
+
+  Widget _buildMatches(BuildContext context) {
+    final matches = _matches;
+    if (matches.isEmpty) {
+      return const Center(child: Text('No matching modules'));
+    }
+    return ListView.builder(
+      itemCount: matches.length,
+      itemBuilder: (context, index) {
+        final item = matches[index];
+        return ListTile(
+          leading: Icon(item.icon, color: BBTheme.redLight),
+          title: Text(item.label),
+          trailing: const Icon(Icons.arrow_forward, size: 18),
+          onTap: () => close(context, item),
+        );
+      },
+    );
   }
 }
 
