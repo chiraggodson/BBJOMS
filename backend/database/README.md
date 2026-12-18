@@ -26,3 +26,5 @@ Migration 016 adds the needle make/company name, butt number, and available quan
 Migration 017 adds job target delivery dates, the Yarn Required status, and status resumption when yarn shortages are resolved. Apply it after migration 016 on existing databases; the fresh setup includes it.
 
 Migration 018 creates expiring login sessions and the built-in Manager, Production, Inventory, Dispatch, and Viewer roles. Apply it to an existing database before using the sign-in flow. Set `BOOTSTRAP_ADMIN_USERNAME` and `BOOTSTRAP_ADMIN_PASSWORD` in the backend environment before the first startup to create the initial administrator securely. The bootstrap account is created when the company has no active administrator.
+
+Migration 019 adds personal and administrator-assigned user tasks. Apply it to existing databases after migration 018; the fresh setup includes it.

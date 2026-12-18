@@ -432,153 +432,288 @@ class _MachinesPageState extends State<MachinesPage> {
   @override
   Widget build(BuildContext context) {
     final machines = _filteredMachines;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          BBPageHeader(
-            title: 'Machines',
-            subtitle: 'Machine master, status and production information',
-            actions: [
-              FilledButton.icon(
-                onPressed: _loading ? null : () async {
-                  final result = await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AddMachinePage()));
-                  if (result != null && mounted) await _loadMachines();
-                },
-                icon: const Icon(Icons.add),
-                label: const Text('Add machine'),
-              ),
-              IconButton(onPressed: _loading ? null : _loadMachines, tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
-            ],
-          ),
-          const SizedBox(height: 24),
-          LayoutBuilder(
-            builder: (_, constraints) {
-              final stats = [
-                _Stat(
-                  'Total',
-                  _machines.length.toString(),
-                  Icons.precision_manufacturing_outlined,
-                ),
-                _Stat(
-                  'Running',
-                  _statusCount('running').toString(),
-                  Icons.play_circle_outline,
-                ),
-                _Stat(
-                  'Idle',
-                  _idleCount.toString(),
-                  Icons.pause_circle_outline,
-                ),
-                _Stat(
-                  'Maintenance',
-                  _statusCount('maintenance').toString(),
-                  Icons.build_outlined,
-                ),
-              ];
-
-              if (constraints.maxWidth < 760) {
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: stats
-                      .map(
-                        (stat) => SizedBox(
-                          width: (constraints.maxWidth - 12) / 2,
-                          child: stat,
-                        ),
-                      )
-                      .toList(),
-                );
-              }
-
-              return Row(
-                children: [
-                  for (int i = 0; i < stats.length; i++) ...[
-                    Expanded(child: stats[i]),
-                    if (i != stats.length - 1)
-                      const SizedBox(width: 12),
-                  ],
+    return LayoutBuilder(builder: (context, viewport) {
+      final horizontal = viewport.maxWidth < 760 ? 16.0 : 24.0;
+      return DefaultTabController(
+        length: 2,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(horizontal, 24, horizontal, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              BBPageHeader(
+                title: 'Machines',
+                subtitle: 'Machine master, status and production information',
+                actions: [
+                  FilledButton.icon(
+                    onPressed: _loading ? null : () async {
+                      final result = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const AddMachinePage()));
+                      if (result == true && mounted) await _loadMachines();
+                    },
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add machine'),
+                  ),
+                  IconButton(onPressed: _loading ? null : _loadMachines, tooltip: 'Refresh machines', icon: const Icon(Icons.refresh)),
                 ],
-              );
-            },
+              ),
+              const SizedBox(height: 20),
+              LayoutBuilder(builder: (_, constraints) {
+                final stats = [
+                  _Stat('Total', _machines.length.toString(), Icons.precision_manufacturing_outlined),
+                  _Stat('Running', _statusCount('running').toString(), Icons.play_circle_outline),
+                  _Stat('Idle', _idleCount.toString(), Icons.pause_circle_outline),
+                  _Stat('Maintenance', _statusCount('maintenance').toString(), Icons.build_outlined),
+                ];
+                if (constraints.maxWidth < 760) {
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: stats.map((stat) => SizedBox(width: (constraints.maxWidth - 12) / 2, child: stat)).toList(),
+                  );
+                }
+                return Row(children: [
+                  for (var i = 0; i < stats.length; i++) ...[
+                    Expanded(child: stats[i]),
+                    if (i != stats.length - 1) const SizedBox(width: 12),
+                  ],
+                ]);
+              }),
+            ]),
           ),
-          const SizedBox(height: 20),
-          _Card(
-            title: 'Machine Register',
-            child: Column(
-              children: [
-                TextField(
-                  controller: _searchController,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText:
-                        'Search machine name/number, type, job, status or RPM...',
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      size: 20,
-                    ),
-                    suffixIcon: _searchController.text.isEmpty
-                        ? null
-                        : IconButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() {});
-                            },
-                            icon: const Icon(
-                              Icons.clear,
-                              size: 18,
-                            ),
-                          ),
-                    filled: true,
-                    fillColor: _panel2,
-                    border: _inputBorder(),
-                    enabledBorder: _inputBorder(),
-                    focusedBorder: _inputBorder(
-                      color: _accent,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                if (_loading)
-                  const Padding(
-                    padding: EdgeInsets.all(50),
-                    child: CircularProgressIndicator(
-                      color: _accent,
-                    ),
-                  )
-                else if (_error != null)
-                  _ErrorState(
-                    message: _error!,
-                    onRetry: _loadMachines,
-                  )
-                else if (machines.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(40),
-                    child: Text(
-                      'No machines found.',
-                      style: TextStyle(
-                        color: _muted,
-                        fontSize: 13,
-                      ),
-                    ),
-                  )
-                else
-                  _MachineRegister(
-                    machines: machines,
-                    onOpen: _showMachineDetails,
-                  ),
-              ],
+          Padding(
+            padding: EdgeInsets.fromLTRB(horizontal, 18, horizontal, 0),
+            child: Material(
+              color: _bg,
+              child: const TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                labelColor: BBTheme.text,
+                unselectedLabelColor: _muted,
+                indicatorColor: _accent,
+                tabs: [
+                  Tab(icon: Icon(Icons.precision_manufacturing_outlined), text: 'Machine Register'),
+                  Tab(icon: Icon(Icons.compare_arrows), text: 'Estimated vs Actual'),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
-    );
+          Expanded(
+            child: TabBarView(children: [
+              SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(horizontal, 18, horizontal, 32),
+                child: _Card(
+                  title: 'Machine Register',
+                  child: Column(children: [
+                    TextField(
+                      controller: _searchController,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        hintText: 'Search machine name/number, type, job, status or RPM...',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _searchController.text.isEmpty ? null : IconButton(
+                          onPressed: () { _searchController.clear(); setState(() {}); },
+                          icon: const Icon(Icons.clear, size: 18),
+                        ),
+                        filled: true,
+                        fillColor: _panel2,
+                        border: _inputBorder(),
+                        enabledBorder: _inputBorder(),
+                        focusedBorder: _inputBorder(color: _accent),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (_loading)
+                      const Padding(padding: EdgeInsets.all(50), child: CircularProgressIndicator(color: _accent))
+                    else if (_error != null)
+                      _ErrorState(message: _error!, onRetry: _loadMachines)
+                    else if (machines.isEmpty)
+                      const Padding(padding: EdgeInsets.all(40), child: Text('No machines found.', style: TextStyle(color: _muted, fontSize: 13)))
+                    else
+                      _MachineRegister(machines: machines, onOpen: _showMachineDetails),
+                  ]),
+                ),
+              ),
+              _MachineProductionComparison(apiService: _apiService, horizontalPadding: horizontal),
+            ]),
+          ),
+        ]),
+      );
+    });
   }
 }
+class _MachineProductionComparison extends StatefulWidget {
+  final ApiService apiService;
+  final double horizontalPadding;
 
+  const _MachineProductionComparison({required this.apiService, required this.horizontalPadding});
+
+  @override
+  State<_MachineProductionComparison> createState() => _MachineProductionComparisonState();
+}
+
+class _MachineProductionComparisonState extends State<_MachineProductionComparison> {
+  DateTime _date = DateTime.now();
+  List<MachineProductionComparison> _machines = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final machines = await widget.apiService.getMachineProductionComparison(_date);
+      if (mounted) setState(() { _machines = machines; _loading = false; });
+    } catch (error) {
+      if (mounted) setState(() { _error = error.toString().replaceFirst('Exception: ', ''); _loading = false; });
+    }
+  }
+
+  String _dateLabel(DateTime date) => '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  String _number(double value) => value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toStringAsFixed(2);
+
+  Future<void> _chooseDate() async {
+    final value = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (value == null || !mounted) return;
+    setState(() => _date = value);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final estimated = _machines.fold<double>(0, (sum, machine) => sum + machine.estimatedKg24h);
+    final actual = _machines.fold<double>(0, (sum, machine) => sum + machine.actualKg);
+    final variance = actual - estimated;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(widget.horizontalPadding, 18, widget.horizontalPadding, 32),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 10, children: [
+          const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Daily production comparison', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            SizedBox(height: 3),
+            Text('Theoretical 24-hour estimate compared with posted production for the selected day.', style: TextStyle(color: _muted, fontSize: 12)),
+          ]),
+          Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            OutlinedButton.icon(onPressed: _chooseDate, icon: const Icon(Icons.calendar_today_outlined, size: 17), label: Text(_dateLabel(_date))),
+            IconButton(onPressed: _loading ? null : _load, tooltip: 'Refresh comparison', icon: const Icon(Icons.refresh)),
+          ]),
+        ]),
+        const SizedBox(height: 16),
+        if (_loading)
+          const Center(child: Padding(padding: EdgeInsets.all(48), child: CircularProgressIndicator()))
+        else if (_error != null)
+          Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: BBTheme.redLight)),
+            const SizedBox(height: 10),
+            OutlinedButton(onPressed: _load, child: const Text('Try again')),
+          ])))
+        else ...[
+          LayoutBuilder(builder: (context, constraints) {
+            final stats = [
+              _Stat('Estimated · 24h', '${_number(estimated)} kg', Icons.speed_outlined),
+              _Stat('Actual · ${_dateLabel(_date)}', '${_number(actual)} kg', Icons.scale_outlined),
+              _Stat('Variance', '${variance > 0 ? '+' : ''}${_number(variance)} kg', Icons.compare_arrows),
+            ];
+            if (constraints.maxWidth < 760) {
+              return Wrap(spacing: 12, runSpacing: 12, children: stats.map((stat) => SizedBox(width: (constraints.maxWidth - 12) / 2, child: stat)).toList());
+            }
+            return Row(children: [for (var i = 0; i < stats.length; i++) ...[
+              Expanded(child: stats[i]),
+              if (i != stats.length - 1) const SizedBox(width: 12),
+            ]]);
+          }),
+          const SizedBox(height: 16),
+          if (_machines.isEmpty)
+            const Center(child: Padding(padding: EdgeInsets.all(36), child: Text('No active machines found.', style: TextStyle(color: _muted))))
+          else if (MediaQuery.sizeOf(context).width < 760)
+            ..._machines.map(_mobileMachineCard)
+          else
+            _desktopMachineTable(),
+        ],
+      ]),
+    );
+  }
+
+  Widget _mobileMachineCard(MachineProductionComparison machine) {
+    final percent = machine.performancePercent;
+    final ratio = percent == null ? null : (percent / 100).clamp(0.0, 1.0).toDouble();
+    final varianceColor = machine.varianceKg >= 0 ? BBTheme.green : const Color(0xFFF87171);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(10), border: Border.all(color: _border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${machine.machineNo}${machine.machineName.isEmpty ? '' : ' · ${machine.machineName}'}', style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: _comparisonValue('Estimated / 24h', '${_number(machine.estimatedKg24h)} kg')),
+          Expanded(child: _comparisonValue('Actual', '${_number(machine.actualKg)} kg')),
+          Expanded(child: _comparisonValue('Variance', '${machine.varianceKg > 0 ? '+' : ''}${_number(machine.varianceKg)} kg', color: varianceColor)),
+        ]),
+        if (ratio != null) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: ratio, minHeight: 7, backgroundColor: _panel2, color: varianceColor))),
+            const SizedBox(width: 10),
+            Text('${_number(percent ?? 0)}%', style: const TextStyle(color: _muted, fontSize: 11, fontWeight: FontWeight.w700)),
+          ]),
+        ] else ...[
+          const SizedBox(height: 8),
+          const Text('Add RPM and counter details to calculate an estimate.', style: TextStyle(color: _muted, fontSize: 11)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _comparisonValue(String label, String value, {Color? color}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(label, style: const TextStyle(color: _muted, fontSize: 10)),
+    const SizedBox(height: 4),
+    Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+  ]);
+
+  Widget _desktopMachineTable() => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: DataTable(
+      headingRowColor: const WidgetStatePropertyAll(_panel2),
+      headingRowHeight: 44,
+      dataRowMinHeight: 58,
+      dataRowMaxHeight: 70,
+      columns: const [
+        DataColumn(label: Text('Machine')),
+        DataColumn(label: Text('Estimated / 24h (kg)')),
+        DataColumn(label: Text('Actual (kg)')),
+        DataColumn(label: Text('Variance (kg)')),
+        DataColumn(label: Text('Performance')),
+      ],
+      rows: _machines.map((machine) {
+        final percent = machine.performancePercent;
+        final color = machine.varianceKg >= 0 ? BBTheme.green : const Color(0xFFF87171);
+        return DataRow(cells: [
+          DataCell(Text('${machine.machineNo}${machine.machineName.isEmpty ? '' : ' · ${machine.machineName}'}', style: const TextStyle(fontWeight: FontWeight.w700))),
+          DataCell(Text(_number(machine.estimatedKg24h))),
+          DataCell(Text(_number(machine.actualKg))),
+          DataCell(Text('${machine.varianceKg > 0 ? '+' : ''}${_number(machine.varianceKg)}', style: TextStyle(color: color, fontWeight: FontWeight.w700))),
+          DataCell(SizedBox(width: 160, child: percent == null
+              ? const Text('No estimate', style: TextStyle(color: _muted, fontSize: 11))
+              : Row(children: [
+                  Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: (percent / 100).clamp(0.0, 1.0).toDouble(), minHeight: 7, backgroundColor: _panel2, color: color))),
+                  const SizedBox(width: 8),
+                  SizedBox(width: 46, child: Text('${_number(percent)}%', textAlign: TextAlign.right, style: const TextStyle(color: _muted, fontSize: 11))),
+                ]))),
+        ]);
+      }).toList(),
+    ),
+  );
+}
 class _MachineRegister extends StatelessWidget {
   final List<Machine> machines;
   final void Function(Machine machine) onOpen;
@@ -972,3 +1107,5 @@ class _Header {
     fontWeight: FontWeight.w600,
   );
 }
+
+

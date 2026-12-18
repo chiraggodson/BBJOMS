@@ -18,6 +18,7 @@ import 'reports_screen.dart';
 import 'dispatch_screen.dart';
 import 'fabric_sales_screen.dart';
 import 'daily_routine_dialog.dart';
+import 'my_tasks_screen.dart';
 import 'settings_screen.dart';
 import 'app_config.dart';
 import 'services/api_http.dart';
@@ -57,7 +58,7 @@ class BBJOMSShell extends StatefulWidget {
 }
 
 class _BBJOMSShellState extends State<BBJOMSShell> {
-  int _selectedIndex = 0;
+  int _selectedIndex = 14;
   bool _dailyChecklistEnabled = true;
   bool? _serverConnected;
   DateTime _clock = DateTime.now();
@@ -175,7 +176,7 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (dialogContext) => DailyRoutineDialog(
         onOpenModule: (index) {
           Navigator.of(dialogContext).pop();
@@ -256,6 +257,11 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
       selectedIcon: Icons.tune,
       label: 'Settings',
     ),
+    _NavigationItem(
+      icon: Icons.checklist_outlined,
+      selectedIcon: Icons.checklist,
+      label: 'My Tasks',
+    ),
   ];
 
   @override
@@ -267,7 +273,7 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
         backgroundColor: BBTheme.canvas,
         appBar: _buildMobileAppBar(),
         drawer: _buildMobileDrawer(),
-        body: _buildPage(),
+        body: SafeArea(top: false, child: _buildResponsivePage()),
       );
     }
 
@@ -283,7 +289,7 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
                 child: Column(
                   children: [
                     _buildTopBar(compact: compact),
-                    Expanded(child: _buildPage()),
+                    Expanded(child: _buildResponsivePage()),
                   ],
                 ),
               ),
@@ -302,7 +308,7 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
             child: Column(
               children: [
                 _buildTopBar(),
-                Expanded(child: _buildPage()),
+                Expanded(child: _buildResponsivePage()),
               ],
             ),
           ),
@@ -834,6 +840,16 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
     );
   }
 
+  Widget _buildResponsivePage() => LayoutBuilder(
+    builder: (context, constraints) {
+      final pageWidth = constraints.maxWidth < 1800
+          ? constraints.maxWidth
+          : 1800.0;
+      return Center(
+        child: SizedBox(width: pageWidth, child: _buildPage()),
+      );
+    },
+  );
   Widget _buildPage() {
     switch (_selectedIndex) {
       case 0:
@@ -873,6 +889,8 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
           onCheckServer: _checkServer,
           isAdministrator: AuthSession.isAdministrator,
         );
+      case 14:
+        return const MyTasksPage();
       default:
         return const DashboardPage();
     }

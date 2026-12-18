@@ -42,7 +42,8 @@ async function authenticate(req, res, next) {
         const canWrite =
           (roles.includes('production') && (/^\/jobs\/[^/]+\/production\/?$/.test(req.path) || /^\/jobs\/production-batch\/?$/.test(req.path) || (/^\/samplings\/?$/.test(req.path) || /^\/samplings\/[^/]+\/production\/?$/.test(req.path)))) ||
           (roles.includes('inventory') && (/^\/yarn-receipts(?:\/|$)/.test(req.path) || /^\/job-materials(?:\/|$)/.test(req.path))) ||
-          (roles.includes('dispatch') && /^\/dispatch(?:\/|$)/.test(req.path));
+          (roles.includes('dispatch') && /^\/dispatch(?:\/|$)/.test(req.path)) ||
+          /^\/tasks(?:\/|$)/.test(req.path);
         if (req.method !== 'GET' && req.method !== 'HEAD' && !canWrite) {
           return res.status(403).json({ success: false, error: 'Your role does not allow this change.' });
         }

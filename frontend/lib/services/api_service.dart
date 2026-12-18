@@ -310,6 +310,20 @@ class ApiService {
         .toList();
   }
 
+  Future<List<MachineProductionComparison>> getMachineProductionComparison(DateTime date) async {
+    final day = '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final uri = Uri.parse('$baseUrl/machines/production-comparison').replace(
+      queryParameters: {'date': day},
+    );
+    final response = await ApiHttp.get(uri);
+    final data = _decodeMap(response.body);
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw ApiException(data['error']?.toString() ?? 'Failed to load production comparison', response.statusCode);
+    }
+    return (data['machines'] as List<dynamic>? ?? const [])
+        .map((item) => MachineProductionComparison.fromJson(Map<String, dynamic>.from(item as Map)))
+        .toList();
+  }
   Future<List<Needle>> getNeedles() async {
     final response = await ApiHttp.get(Uri.parse('$baseUrl/needles'));
     final data = _decodeMap(response.body);
@@ -1882,6 +1896,38 @@ class Machine {
   }
 }
 
+class MachineProductionComparison {
+  final String machineId;
+  final String machineNo;
+  final String machineName;
+  final double estimatedKgPerHour;
+  final double estimatedKg24h;
+  final double actualKg;
+  final double varianceKg;
+  final double? performancePercent;
+
+  const MachineProductionComparison({
+    required this.machineId,
+    required this.machineNo,
+    required this.machineName,
+    required this.estimatedKgPerHour,
+    required this.estimatedKg24h,
+    required this.actualKg,
+    required this.varianceKg,
+    required this.performancePercent,
+  });
+
+  factory MachineProductionComparison.fromJson(Map<String, dynamic> json) => MachineProductionComparison(
+    machineId: json['machine_id']?.toString() ?? '',
+    machineNo: json['machine_no']?.toString() ?? '',
+    machineName: json['machine_name']?.toString() ?? '',
+    estimatedKgPerHour: _toDouble(json['estimated_kg_per_hour']),
+    estimatedKg24h: _toDouble(json['estimated_kg_24h']),
+    actualKg: _toDouble(json['actual_kg']),
+    varianceKg: _toDouble(json['variance_kg']),
+    performancePercent: json['performance_percent'] == null ? null : _toDouble(json['performance_percent']),
+  );
+}
 // ============================================================
 // YARN MASTER MODEL
 // ============================================================
@@ -2397,3 +2443,4 @@ double _toDouble(dynamic value) {
       ) ??
       0;
 }
+

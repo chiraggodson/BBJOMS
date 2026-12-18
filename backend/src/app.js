@@ -17,6 +17,7 @@ const designRoutes = require('./routes/design.routes');
 const fabricSalesRoutes = require('./routes/fabric_sales.routes');
 const needleRoutes = require('./routes/needle.routes');
 const authRoutes = require('./routes/auth.routes');
+const taskRoutes = require('./routes/tasks.routes');
 const { authenticate } = require('./middleware/auth');
 
 const allowedOrigins = new Set(
@@ -87,5 +88,6 @@ app.use('/api/samplings', samplingRoutes);
 app.use('/api/designs', designRoutes);
 app.use('/api/fabric-sales', fabricSalesRoutes);
 app.use('/api/needles', needleRoutes);
+app.use('/api/tasks', taskRoutes);
 
 module.exports = app;

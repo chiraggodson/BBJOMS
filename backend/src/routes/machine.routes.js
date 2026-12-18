@@ -133,6 +133,51 @@ router.get('/', async (req, res) => {
   }
 });
 
+router.get('/production-comparison', async (req, res) => {
+  const date = String(req.query.date || '').trim();
+  const parsedDate = new Date(`${date}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
+    return res.status(400).json({ success: false, error: 'Choose a valid production date.' });
+  }
+  try {
+    const result = await pool.query(`
+      SELECT m.id,m.machine_no,m.machine_name,m.rpm,m.counter,
+        COALESCE(actual.actual_kg,0)::float AS actual_kg
+      FROM master.machines m
+      LEFT JOIN (
+        SELECT fp.machine_id,SUM(r.net_weight_kg)::float AS actual_kg
+        FROM production.fabric_production fp
+        JOIN production.fabric_production_rolls r ON r.production_id=fp.id
+        WHERE fp.company_id=$1 AND fp.financial_year_id=$2
+          AND fp.production_date=$3::date AND fp.status='POSTED'
+        GROUP BY fp.machine_id
+      ) actual ON actual.machine_id=m.id
+      WHERE m.company_id=$1 AND m.is_active=TRUE
+      ORDER BY CASE WHEN TRIM(m.machine_no) ~ '^\\d+$' THEN CAST(TRIM(m.machine_no) AS INTEGER) ELSE NULL END ASC NULLS LAST,m.machine_no ASC
+    `, [COMPANY_ID, req.financialYearId, date]);
+    const machines = result.rows.map(row => {
+      const rpm = Number(row.rpm) || 0;
+      const counter = Number(row.counter) || 0;
+      const estimatedKgPerHour = counter > 0 ? (24 * rpm * 60) / counter : 0;
+      const estimatedKg24h = estimatedKgPerHour * 24;
+      const actualKg = Number(row.actual_kg) || 0;
+      return {
+        machine_id: row.id,
+        machine_no: row.machine_no,
+        machine_name: row.machine_name || '',
+        estimated_kg_per_hour: Number(estimatedKgPerHour.toFixed(2)),
+        estimated_kg_24h: Number(estimatedKg24h.toFixed(2)),
+        actual_kg: Number(actualKg.toFixed(2)),
+        variance_kg: Number((actualKg - estimatedKg24h).toFixed(2)),
+        performance_percent: estimatedKg24h > 0 ? Number(((actualKg / estimatedKg24h) * 100).toFixed(1)) : null,
+      };
+    });
+    return res.json({ success: true, date, machines });
+  } catch (error) {
+    console.error('Get machine production comparison failed:', error);
+    return res.status(500).json({ success: false, error: 'Failed to load machine production comparison.' });
+  }
+});
 router.get('/:id', async (req, res) => {
   try {
     const result = await pool.query(`
@@ -382,3 +427,4 @@ router.put('/:id', async (req, res) => {
   }
 });
 module.exports = router;
+
