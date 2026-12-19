@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import '../app_config.dart';
 import 'auth_session.dart';
@@ -98,7 +99,12 @@ class _TimeoutClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     request.headers.addAll(AuthSession.requestHeaders);
-    return _inner.send(request).timeout(const Duration(seconds: 20));
+    return _inner.send(request).timeout(
+      const Duration(seconds: 60),
+      onTimeout: () => throw TimeoutException(
+        'Request to ${request.url.path} timed out after 60 seconds.',
+      ),
+    );
   }
 
   @override

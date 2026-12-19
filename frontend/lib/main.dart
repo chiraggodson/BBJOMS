@@ -61,7 +61,10 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
   int _selectedIndex = 14;
   bool _dailyChecklistEnabled = true;
   bool? _serverConnected;
-  DateTime _clock = DateTime.now();
+  DateTime _clock = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime? _serverTimeBase;
+  final Stopwatch _serverClock = Stopwatch();
+  bool _serverTimeSynced = false;
   Timer? _clockTimer;
   Timer? _healthTimer;
 
@@ -69,7 +72,10 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
   void initState() {
     super.initState();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _clock = DateTime.now());
+      final base = _serverTimeBase;
+      if (mounted && base != null) {
+        setState(() => _clock = base.add(_serverClock.elapsed).toLocal());
+      }
     });
     _checkServer();
     _healthTimer = Timer.periodic(
@@ -90,6 +96,8 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
 
   Future<void> _checkServer() async {
     var connected = false;
+    DateTime? sampledServerTime;
+    final requestTimer = Stopwatch()..start();
     try {
       final response = await ApiHttp.get(
         Uri.parse(
@@ -98,22 +106,41 @@ class _BBJOMSShellState extends State<BBJOMSShell> {
       );
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
-        connected = body is Map && body['success'] == true;
+        if (body is Map) {
+          connected = body['success'] == true;
+          sampledServerTime = DateTime.tryParse(body['serverTime']?.toString() ?? '')?.toUtc();
+        }
       }
     } catch (_) {
       connected = false;
     }
-    if (mounted && _serverConnected != connected) {
-      setState(() => _serverConnected = connected);
+    requestTimer.stop();
+    if (sampledServerTime != null) {
+      sampledServerTime = sampledServerTime.add(
+        Duration(milliseconds: requestTimer.elapsedMilliseconds ~/ 2),
+      );
+    }
+    if (mounted) {
+      setState(() {
+        _serverConnected = connected;
+        if (sampledServerTime != null) {
+          _serverTimeBase = sampledServerTime;
+          _serverClock
+            ..reset()
+            ..start();
+          _clock = sampledServerTime.toLocal();
+          _serverTimeSynced = true;
+        }
+      });
     }
   }
+  String get _clockText => _serverTimeSynced
+      ? '${_clock.hour.toString().padLeft(2, '0')}:${_clock.minute.toString().padLeft(2, '0')}'
+      : '--:--';
 
-  String get _clockText =>
-      '${_clock.hour.toString().padLeft(2, '0')}:${_clock.minute.toString().padLeft(2, '0')}';
-
-  String get _dateText =>
-      '${_clock.day.toString().padLeft(2, '0')}/${_clock.month.toString().padLeft(2, '0')}/${_clock.year}';
-
+  String get _dateText => _serverTimeSynced
+      ? '${_clock.day.toString().padLeft(2, '0')}/${_clock.month.toString().padLeft(2, '0')}/${_clock.year}'
+      : '--/--/----';
   String get _userInitial {
     final name =
         '${AuthSession.user['displayName'] ?? AuthSession.user['username'] ?? 'A'}'

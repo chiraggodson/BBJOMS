@@ -103,4 +103,60 @@ router.get('/fabric-stock', async (_req,res) => {
   }
 });
 
+async function loadYarnReceiptReport(req, res, orderBy) {
+  const [from, to] = dateRange(req);
+  const validUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''));
+  const partyId = validUuid(req.query.party_id) ? req.query.party_id : null;
+  const yarnId = validUuid(req.query.yarn_id) ? req.query.yarn_id : null;
+  const searchText = String(req.query.search || '').trim().slice(0, 100);
+  const search = searchText ? `%${searchText}%` : null;
+  const sort = orderBy === 'party'
+    ? 'party_name ASC, r.receipt_date DESC, r.receipt_no DESC, y.code ASC'
+    : 'y.code ASC, y.name ASC, color_name ASC, r.receipt_date DESC, r.receipt_no DESC';
+  try {
+    const result = await pool.query(`
+      SELECT r.receipt_date::date AS receipt_date, r.receipt_no,
+        COALESCE(p.name, '') AS party_name,
+        COALESCE(sp.name, '') AS supplier_name,
+        COALESCE(op.name, '') AS stock_owner_name,
+        y.code AS yarn_code, y.name AS yarn_name,
+        COALESCE(c.name, '') AS color_name,
+        yl.lot_no, COALESCE(yl.supplier_lot_no, '') AS supplier_lot_no,
+        rl.quantity::float AS quantity_kg,
+        rl.unit_rate::float AS unit_rate,
+        (rl.quantity * rl.unit_rate)::float AS amount,
+        COALESCE(rl.box_count, 0)::int AS box_count,
+        COALESCE(r.bill_no, '') AS bill_no,
+        COALESCE(r.challan_no, '') AS challan_no,
+        COALESCE(r.reference_no, '') AS reference_no,
+        COALESCE(loc.name, '') AS location_name
+      FROM inventory.yarn_receipts r
+      JOIN inventory.yarn_receipt_lines rl ON rl.receipt_id = r.id
+      JOIN master.yarn_lots yl ON yl.id = rl.yarn_lot_id
+      JOIN master.yarns y ON y.id = yl.yarn_id
+      LEFT JOIN master.parties p ON p.id = r.party_id
+      LEFT JOIN master.parties sp ON sp.id = yl.supplier_party_id
+      LEFT JOIN master.parties op ON op.id = yl.stock_owner_party_id
+      LEFT JOIN master.colors c ON c.id = yl.color_id
+      LEFT JOIN master.locations loc ON loc.id = r.location_id
+      WHERE r.company_id = $1 AND r.financial_year_id = $2 AND r.status = 'POSTED'
+        AND ($3::date IS NULL OR r.receipt_date >= $3::date)
+        AND ($4::date IS NULL OR r.receipt_date <= $4::date)
+        AND ($5::uuid IS NULL OR r.party_id = $5 OR yl.supplier_party_id = $5 OR yl.stock_owner_party_id = $5)
+        AND ($6::uuid IS NULL OR yl.yarn_id = $6)
+        AND ($7::text IS NULL OR concat_ws(' ', r.receipt_no, r.bill_no, r.challan_no,
+          r.reference_no, p.name, sp.name, op.name, y.code, y.name, c.name,
+          yl.lot_no, yl.supplier_lot_no) ILIKE $7)
+      ORDER BY ${sort}
+      LIMIT 5000
+    `, [COMPANY_ID, req.financialYearId, from, to, partyId, yarnId, search]);
+    res.json({ success: true, rows: result.rows });
+  } catch (error) {
+    console.error(`Load yarn ${orderBy} report failed:`, error);
+    res.status(500).json({ success: false, error: `Failed to load yarn ${orderBy} report` });
+  }
+}
+
+router.get('/yarn-party', (req, res) => loadYarnReceiptReport(req, res, 'party'));
+router.get('/yarn-item', (req, res) => loadYarnReceiptReport(req, res, 'item'));
 module.exports=router;

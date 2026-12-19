@@ -21,7 +21,7 @@ const taskRoutes = require('./routes/tasks.routes');
 const { authenticate } = require('./middleware/auth');
 
 const allowedOrigins = new Set(
-  (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://192.168.1.69:3000')
+  (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://192.168.1.69:3000,http://192.168.29.6:3000')
     .split(',')
     .map(origin => origin.trim())
     .filter(Boolean)
@@ -43,6 +43,7 @@ app.get('/api/health', (req, res) => {
     success: true,
     service: 'BBJOMS Backend',
     status: 'healthy',
+    serverTime: new Date().toISOString(),
   });
 });
 
