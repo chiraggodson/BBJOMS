@@ -1145,12 +1145,14 @@ class ApiService {
     String? partyId,
     String? yarnId,
     String? search,
+    String? recordType,
   }) async {
     final query = <String, String>{};
     if (from != null) query['from'] = _reportDate(from);
     if (to != null) query['to'] = _reportDate(to);
     if (partyId != null && partyId.isNotEmpty) query['party_id'] = partyId;
     if (yarnId != null && yarnId.isNotEmpty) query['yarn_id'] = yarnId;
+    if (recordType != null && recordType.isNotEmpty) query['type'] = recordType;
     if (search != null && search.trim().isNotEmpty) {
       query['search'] = search.trim();
     }
@@ -1172,6 +1174,18 @@ class ApiService {
         .whereType<Map>()
         .map((row) => Map<String, dynamic>.from(row))
         .toList();
+  }
+
+  Future<void> saveHistoricalPartyMatch(String sourceName, String? partyId) async {
+    final response = await ApiHttp.put(
+      Uri.parse('$baseUrl/reports/historical-party-match'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'sourceName': sourceName, 'partyId': partyId}),
+    );
+    final data = _tryDecode(response.body);
+    if (response.statusCode != 200 || data is! Map || data['success'] != true) {
+      throw ApiException(_extractError(data, 'Failed to save party match'), response.statusCode);
+    }
   }
 
   String _reportDate(DateTime date) => '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
