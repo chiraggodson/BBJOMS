@@ -19,14 +19,15 @@ const needleRoutes = require('./routes/needle.routes');
 const authRoutes = require('./routes/auth.routes');
 const taskRoutes = require('./routes/tasks.routes');
 const { authenticate } = require('./middleware/auth');
+const deviceTelemetryRoutes = require('./routes/device-telemetry.routes');
 
 const allowedOrigins = new Set(
-  (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://192.168.1.69:3000,http://192.168.29.6:3000')
+  (process.env.CORS_ORIGINS || 'http://localhost:3000,http:192.168.4.3:3000,http://127.0.0.1:3000,http://192.168.1.69:3000,http://192.168.29.6:3000')
     .split(',')
     .map(origin => origin.trim())
     .filter(Boolean)
-);
-
+);                               
+app.use('/api/device-telemetry', deviceTelemetryRoutes);
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) return callback(null, true);
